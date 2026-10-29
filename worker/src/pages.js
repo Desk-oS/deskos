@@ -46,7 +46,7 @@ export function layout(title, body, opts = {}) {
 ${opts.noindex ? '<meta name="robots" content="noindex">' : ""}<link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>${CSS}</style></head>
 <body><header class="top"><div class="wrap"><a class="brand" href="/"><img src="/favicon.svg" alt="">DeskOS</a>${nav}</div></header>
 <main class="wrap">${body}</main>
-<footer class="wrap"><a href="/">Home</a><a href="/guides">Guides</a><a href="/terms">Terms and privacy</a><a href="/lost">Lost your desk link?</a><span>DeskOS ${VERSION}</span></footer>
+<footer class="wrap"><a href="/">Home</a><a href="/guides">Guides</a><a href="/terms">Terms and privacy</a><a href="/lost">Lost your desk link?</a><a href="https://jacarandalabs.pages.dev/">A Jacaranda Labs venture</a><span>DeskOS ${VERSION}</span></footer>
 ${data}${scripts}</body></html>`;
 }
 
