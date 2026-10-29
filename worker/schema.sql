@@ -1,0 +1,109 @@
+-- DeskOS D1 schema. Applied by CI on every deploy (idempotent); the Worker never runs DDL.
+CREATE TABLE IF NOT EXISTS units (
+  unit_id TEXT PRIMARY KEY,
+  firm_name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  desk TEXT NOT NULL,
+  country_code TEXT NOT NULL,
+  region TEXT NOT NULL,
+  city TEXT NOT NULL DEFAULT '',
+  plan TEXT NOT NULL DEFAULT 'free',
+  licence_key TEXT NOT NULL DEFAULT '',
+  licence_expires TEXT NOT NULL DEFAULT '',
+  access_ver INTEGER NOT NULL DEFAULT 1,
+  assets TEXT NOT NULL DEFAULT '',
+  keywords TEXT NOT NULL DEFAULT '',
+  ai_provider TEXT NOT NULL DEFAULT '',
+  ai_key_sealed TEXT NOT NULL DEFAULT '',
+  digest_on INTEGER NOT NULL DEFAULT 1,
+  suspended INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'owner',
+  last_seen TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_units_email ON units(email);
+CREATE INDEX IF NOT EXISTS idx_units_desk ON units(desk, suspended);
+
+CREATE TABLE IF NOT EXISTS signals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  unit_id TEXT NOT NULL,
+  source TEXT NOT NULL,
+  ext_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  org TEXT NOT NULL DEFAULT '',
+  country TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT '',
+  deadline TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  contact TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  score INTEGER,
+  score_why TEXT NOT NULL DEFAULT '',
+  next_step TEXT NOT NULL DEFAULT '',
+  scored_by TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',
+  created_at TEXT NOT NULL,
+  UNIQUE(unit_id, source, ext_id)
+);
+CREATE INDEX IF NOT EXISTS idx_signals_unit ON signals(unit_id, created_at);
+
+CREATE TABLE IF NOT EXISTS feed_cache (k TEXT PRIMARY KEY, v TEXT NOT NULL, fetched_at TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS leads (
+  lead_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  website TEXT NOT NULL DEFAULT '',
+  desk TEXT NOT NULL,
+  country_code TEXT NOT NULL,
+  city TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL,
+  source_url TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_leads_email ON leads(email);
+
+CREATE TABLE IF NOT EXISTS dnc (entry TEXT PRIMARY KEY, reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS webhooks (webhook_id TEXT PRIMARY KEY, unit_id TEXT NOT NULL DEFAULT '', event TEXT NOT NULL DEFAULT '', processed_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, event TEXT NOT NULL, unit_id TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit(at);
+CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS meter (day TEXT NOT NULL, k TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, k)) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS rails (rail TEXT PRIMARY KEY, label TEXT NOT NULL, handle TEXT NOT NULL DEFAULT '', per_week INTEGER NOT NULL DEFAULT 3, parked INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS content (
+  item_id TEXT PRIMARY KEY,
+  desk TEXT NOT NULL DEFAULT '',
+  channels TEXT NOT NULL DEFAULT '',
+  headline TEXT NOT NULL,
+  body TEXT NOT NULL,
+  cta_url TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'draft',
+  posted_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+-- mail (src/mail.js)
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, to_email TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL,
+  kind TEXT NOT NULL, ref TEXT, status TEXT NOT NULL DEFAULT 'queued', lane TEXT, attempts INTEGER NOT NULL DEFAULT 0,
+  error TEXT, message_id TEXT, created_at TEXT NOT NULL, sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status, id);
+CREATE INDEX IF NOT EXISTS idx_outbox_lane_sent ON outbox(lane, sent_at);
+CREATE INDEX IF NOT EXISTS idx_outbox_to ON outbox(to_email, kind);
+CREATE TABLE IF NOT EXISTS mail_suppress (email TEXT PRIMARY KEY, reason TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS mail_kv (k TEXT PRIMARY KEY, v TEXT);
+
+-- posting rails: platforms only, no handles until DeskOS has its own accounts
+INSERT OR IGNORE INTO rails (rail, label) VALUES
+  ('linkedin', 'LinkedIn page'), ('x', 'X'), ('facebook', 'Facebook page'), ('instagram', 'Instagram'),
+  ('threads', 'Threads'), ('bsky', 'Bluesky'), ('mastodon', 'Mastodon'), ('youtube', 'YouTube'),
+  ('tiktok', 'TikTok'), ('pinterest', 'Pinterest'), ('devto', 'DEV Community'), ('gbp', 'Google Business Profile');

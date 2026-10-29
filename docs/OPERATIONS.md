@@ -1,0 +1,63 @@
+# Operating DeskOS
+
+## Accounts
+
+| What | Where |
+|---|---|
+| Code | GitHub `Desk-oS/deskos` (private) |
+| Worker | Cloudflare account `674bb377…`, script `deskos`, `https://deskos.deskos.workers.dev` |
+| Database | D1 `deskos` (`7a5aa3d0-2dc3-43a3-bf51-aa030f187caf`) |
+| Owner console | `/admin` (password login, 12-hour session) |
+| Mail | Gmail app password, lane `gm1` (`MAILBOXES` var) |
+
+## Scoped Cloudflare tokens
+
+| Token | Permissions | Used by |
+|---|---|---|
+| `deskos-ci-deploy` | Workers Scripts Write, D1 Write, Account Settings Read, Workers Tail Read | GitHub Actions (`CLOUDFLARE_API_TOKEN`) |
+| `deskos-quota-reader` | Account Analytics Read | Read-only quota checks |
+
+The account-wide token used for setup should be rotated or deleted once these work.
+
+## Worker secrets
+
+| Secret | Rule | Purpose |
+|---|---|---|
+| `DESKOS_ADMIN_TOKEN` | 24+ chars | API access header `X-DeskOS-Admin-Token` |
+| `DESKOS_OWNER_PASSWORD` | 16+ chars | Console login |
+| `DESKOS_LICENSE_SECRET` | 24+ chars | Signs licences, desk keys, sessions, unsubscribe links; encrypts AI keys. **Changing it logs every desk out and makes saved AI keys unreadable.** |
+| `MAILBOX_GM1_USER` / `MAILBOX_GM1_PASS` | Gmail address / 16-char app password | Sending |
+| `POSTAL_ADDRESS` | Real postal address | Required in cold email; outreach stays off without it |
+| `WHOP_WEBHOOK_SECRET` | From Whop | Verifies webhooks; endpoint answers 503 without it |
+
+Without the first three the Worker fails closed (`/health` 503, pages 503).
+
+## Switches (`wrangler.toml` vars)
+
+| Var | Default | Effect |
+|---|---|---|
+| `AUTO_HUNT` | on | One OpenStreetMap hunt per day, rotating desk × country |
+| `AUTO_OUTREACH` | on | Queue first touches in the daily cycle (still needs `POSTAL_ADDRESS` and a mail lane) |
+| `COLD_DAILY` | 12 | First touches queued per day (the lane also caps cold mail at 12/day) |
+| `WHOP_URL_PRO` / `WHOP_PLAN_PRO` | empty | Pro checkout link / plan id filter for webhooks |
+| `SUPPORT_WHATSAPP` | empty | Optional support number shown in mail |
+
+## Daily rhythm
+
+- **05:00 UTC** daily cycle: World Bank notices (one request per region, cached for the day) → delivered to tender desks → Pro scoring with each buyer's own key (max 15 desks) → Pro digests → one OSM hunt → first touches → licence expiry → pruning.
+- **Every 20 minutes** the outbox drains within lane caps (Gmail: 12 cold, 40 transactional per day, 10 per hour).
+- If Gmail pushes back (quota, auth), the lane pauses itself and the console Mail tab shows why; press **Resume**.
+
+## Whop setup (when ready)
+
+1. Create a DeskOS Pro product in Whop ($49/month) and copy its checkout URL to `WHOP_URL_PRO`, its plan id to `WHOP_PLAN_PRO`.
+2. Webhook URL: `https://deskos.deskos.workers.dev/hook/whop`, events: payment succeeded, membership valid/invalid, refund, dispute.
+3. Put the webhook secret in `WHOP_WEBHOOK_SECRET`.
+
+Buyers are matched by email to their desk; a buyer without a desk gets Pro as soon as they create one.
+
+## Data rights
+
+- Unsubscribe links add the address to DNC and mail suppression immediately.
+- Desk deletion from the console removes the desk and its signals.
+- `/api/export` (console) downloads a JSON backup; AI keys stay encrypted in it.

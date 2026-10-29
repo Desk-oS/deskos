@@ -1,0 +1,39 @@
+# DeskOS Worker (own Cloudflare account, 2026-10-29). Secrets are set with `wrangler secret put`, never here:
+#   DESKOS_ADMIN_TOKEN, DESKOS_OWNER_PASSWORD, DESKOS_LICENSE_SECRET, MAILBOX_GM1_USER, MAILBOX_GM1_PASS,
+#   POSTAL_ADDRESS (optional until cold email starts), WHOP_WEBHOOK_SECRET (optional)
+name = "deskos"
+main = "src/index.js"
+compatibility_date = "2025-10-01"
+account_id = "674bb377716570fa013a16d15a04b485"
+workers_dev = true
+preview_urls = false
+# Browser scripts are served via Function.toString(); keep_names would inject __name() calls into them.
+keep_names = false
+
+[assets]
+directory = "./assets"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "deskos"
+database_id = "7a5aa3d0-2dc3-43a3-bf51-aa030f187caf"
+
+[triggers]
+# 05:00 UTC daily cycle; every 20 minutes the mail outbox drains (lane caps pace the sends)
+crons = ["0 5 * * *", "*/20 * * * *"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[vars]
+PUBLIC_URL = "https://deskos.deskos.workers.dev"
+MAILBOXES = '[{"id":"gm1","host":"smtp.gmail.com","fromName":"DeskOS","cold":12,"transactional":40,"hourly":10}]'
+AUTO_OUTREACH = "on"
+AUTO_HUNT = "on"
+COLD_DAILY = "12"
+SENDER_NAME = "The DeskOS team"
+SUPPORT_EMAIL = "deskos@atomicmail.io"
+SUPPORT_WHATSAPP = ""
+WHOP_URL_PRO = ""
+WHOP_PLAN_PRO = ""

@@ -1,0 +1,373 @@
+/* Browser code. Each app is a self-contained function serialised with Function.prototype.toString and
+   served from /static/*.js (CSP script-src 'self'). They must not reference anything outside themselves.
+   DOM is built with textContent only (no innerHTML with data). */
+
+export function siteApp() {
+  function msg(id, text, ok) {
+    var b = document.getElementById(id);
+    if (!b) return;
+    b.className = ok ? "ok-box" : "err-box";
+    b.textContent = text;
+  }
+  function post(url, body) {
+    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "deskos-site" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }); });
+  }
+  var f = document.getElementById("start-form");
+  if (f) {
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var btn = f.querySelector("button[type=submit]");
+      btn.disabled = true;
+      var body = {};
+      new FormData(f).forEach(function (v, k) { body[k] = String(v); });
+      post("/start", body).then(function (j) {
+        btn.disabled = false;
+        msg("start-msg", j.ok ? j.message : (j.error || "Something went wrong."), j.ok);
+        if (j.ok) f.reset();
+      }).catch(function () { btn.disabled = false; msg("start-msg", "Network error. Try again.", false); });
+    });
+  }
+  var l = document.getElementById("lost-form");
+  if (l) {
+    l.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var email = document.getElementById("l-email").value;
+      post("/lost", { email: email }).then(function (j) { msg("lost-msg", j.ok ? j.message : (j.error || "Something went wrong."), j.ok); });
+    });
+  }
+}
+
+export function deskApp(CALC) {
+  var D = JSON.parse(document.getElementById("page-data").textContent);
+  var base = location.pathname.replace(/\/$/, "");
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      if (k === "text") n.textContent = attrs[k];
+      else if (k === "on") Object.keys(attrs.on).forEach(function (ev) { n.addEventListener(ev, attrs.on[ev]); });
+      else if (attrs[k] !== undefined && attrs[k] !== null && attrs[k] !== false) n.setAttribute(k, attrs[k] === true ? "" : attrs[k]);
+    });
+    (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return n;
+  }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
+  function toast(t) {
+    var b = el("div", { class: "toast", text: t });
+    document.body.appendChild(b);
+    setTimeout(function () { b.remove(); }, 4500);
+  }
+  function api(action, body) {
+    if (D.sample) { toast("This is a sample desk. Get your own free desk to use this."); return Promise.reject(new Error("sample")); }
+    return fetch(base + "/api/" + action, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Requested-With": "deskos-desk" }, body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }); })
+      .then(function (j) { if (!j.ok) throw new Error(j.error || "Something went wrong."); return j; });
+  }
+  function fail(e) { if (e && e.message !== "sample") toast(e.message); }
+
+  // tabs
+  var tabs = document.getElementById("tabs");
+  tabs.addEventListener("click", function (e) {
+    var t = e.target.closest("button[data-tab]");
+    if (!t) return;
+    tabs.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b === t); });
+    document.querySelectorAll("[data-pane]").forEach(function (p) { p.classList.toggle("hide", p.getAttribute("data-pane") !== t.getAttribute("data-tab")); });
+  });
+
+  // ---- signals
+  var STAT = ["new", "reviewing", "pursuing", "submitted", "won", "lost", "skipped"];
+  function daysLeft(d) {
+    if (!d) return "";
+    var n = Math.ceil((Date.parse(d + "T23:59:59Z") - Date.now()) / 864e5);
+    return n < 0 ? "closed" : n === 0 ? "today" : n + " days";
+  }
+  function renderSignals() {
+    var box = clear(document.getElementById("signals"));
+    var list = D.signals || [];
+    if (!list.length) { box.appendChild(el("p", { class: "muted", text: D.unit.feed ? "No open notices yet for your area. New ones are checked once a day." : "No signals yet. Add the first one with \"Add a signal\"." })); return; }
+    var tb = el("tbody");
+    list.forEach(function (s) {
+      var sel = el("select", { "aria-label": "Status", on: { change: function () { api("signal_status", { id: s.id, status: sel.value }).then(function () { s.status = sel.value; toast("Saved"); }).catch(fail); } } },
+        STAT.map(function (x) { var o = el("option", { value: x, text: x }); if (x === s.status) o.selected = true; return o; }));
+      var title = s.url ? el("a", { href: s.url, target: "_blank", rel: "noopener", text: s.title }) : el("span", { text: s.title });
+      var scoreCell = s.score === null || s.score === undefined
+        ? el("span", { class: "muted small", text: "not scored" })
+        : el("div", {}, [el("span", { class: "score " + (s.score >= 60 ? "hi" : "lo"), text: String(s.score) }), el("div", { class: "small", text: s.score_why }), s.next_step ? el("div", { class: "small muted", text: "Next: " + s.next_step }) : null]);
+      var del = s.source === "manual" ? el("button", { class: "btn small alt", text: "Delete", on: { click: function () { if (!confirm("Delete this signal?")) return; api("signal_delete", { id: s.id }).then(function () { D.signals = D.signals.filter(function (x) { return x.id !== s.id; }); renderSignals(); }).catch(fail); } } }) : null;
+      tb.appendChild(el("tr", {}, [
+        el("td", {}, [title, el("div", { class: "small muted", text: [s.org, s.kind].filter(Boolean).join(" · ") }), s.contact ? el("div", { class: "small", text: "Contact in notice: " + s.contact }) : null, s.notes ? el("div", { class: "small", text: s.notes }) : null]),
+        el("td", { text: s.country || "" }),
+        el("td", {}, [el("div", { text: s.deadline || "" }), el("div", { class: "small muted", text: daysLeft(s.deadline) })]),
+        el("td", {}, [scoreCell]),
+        el("td", {}, [sel, del]),
+      ]));
+    });
+    box.appendChild(el("table", {}, [el("thead", {}, [el("tr", {}, ["Signal", "Country", "Deadline", "AI score (your key)", "Status"].map(function (h) { return el("th", { text: h }); }))]), tb]));
+  }
+  function renderSignalTools() {
+    var t = clear(document.getElementById("signals-tools"));
+    var form = el("form", { class: "card hide", style: "flex-basis:100%" });
+    var f = {};
+    [["title", "Title"], ["org", "Organisation"], ["country", "Country"], ["deadline", "Deadline (YYYY-MM-DD)"], ["url", "Link"], ["notes", "Notes"]].forEach(function (x) {
+      f[x[0]] = el(x[0] === "notes" ? "textarea" : "input", { id: "s-" + x[0], maxlength: x[0] === "notes" ? "1000" : "300", type: x[0] === "deadline" ? "date" : "text" });
+      form.appendChild(el("label", { for: "s-" + x[0], text: x[1] }));
+      form.appendChild(f[x[0]]);
+    });
+    form.appendChild(el("button", { class: "btn", type: "submit", style: "margin-top:10px", text: "Add signal" }));
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var body = {};
+      Object.keys(f).forEach(function (k) { body[k] = f[k].value; });
+      api("signal_add", body).then(function (j) { D.signals.unshift(j.signal); renderSignals(); form.reset(); form.classList.add("hide"); toast("Added"); }).catch(fail);
+    });
+    t.appendChild(el("button", { class: "btn small", text: "Add a signal", on: { click: function () { form.classList.toggle("hide"); } } }));
+    t.appendChild(el("button", { class: "btn small alt", text: "Score unscored with my AI key", on: { click: function (e) {
+      var b = e.target; b.disabled = true;
+      api("score").then(function (j) { b.disabled = false; toast(j.scored ? "Scored " + j.scored + " signals with " + j.model : "Nothing to score"); if (j.signals) { D.signals = j.signals; renderSignals(); } })
+        .catch(function (er) { b.disabled = false; fail(er); });
+    } } }));
+    if (D.unit.plan === "pro" && !D.sample) t.appendChild(el("a", { class: "btn small alt", href: base + "/export.csv", text: "Export CSV" }));
+    t.appendChild(form);
+  }
+
+  // ---- calculators
+  function renderCalcs() {
+    var box = clear(document.getElementById("calcs"));
+    (D.calculators || []).forEach(function (c) {
+      var vals = {};
+      var outs = el("div", { class: "outs" });
+      function update() {
+        clear(outs);
+        CALC.run(c, vals).forEach(function (r) { outs.appendChild(el("div", {}, [el("span", { text: r.label }), el("b", { text: CALC.format(r) })])); });
+      }
+      var card = el("div", { class: "card calc" }, [el("h3", { text: c.id + " · " + c.title }), el("p", { class: "small muted", text: c.what })]);
+      c.inputs.forEach(function (inp) {
+        var id = c.id + "-" + inp[0];
+        var input = el("input", { id: id, type: inp[2] === "date" ? "date" : "number", step: "any", style: "background:#fff7d6", value: inp[2] === "date" ? "" : String(inp[3]) });
+        input.addEventListener("input", function () { vals[inp[0]] = input.value; update(); });
+        card.appendChild(el("label", { for: id, text: inp[1] + (inp[2] === "pct" ? " (%)" : "") }));
+        card.appendChild(input);
+      });
+      card.appendChild(outs);
+      c.outs.forEach(function (o) { card.appendChild(el("div", { class: "f", text: o[0] + " = " + o[1] })); });
+      update();
+      box.appendChild(card);
+    });
+  }
+
+  // ---- assets and keywords
+  function renderProfile() {
+    var box = clear(document.getElementById("profile"));
+    var assets = el("textarea", { id: "p-assets", maxlength: "3000" }); assets.value = D.unit.assets || "";
+    var kws = el("input", { id: "p-kw", maxlength: "500" }); kws.value = D.unit.keywords || "";
+    var dig = el("input", { id: "p-dig", type: "checkbox", style: "width:auto" }); dig.checked = Boolean(D.unit.digest_on);
+    box.appendChild(el("h3", { text: "Assets and keywords" }));
+    box.appendChild(el("p", { class: "small muted", text: "Describe what your firm offers: services, routes, sectors, registrations. Your AI key uses this to score signals." }));
+    box.appendChild(el("label", { for: "p-assets", text: "What we offer" })); box.appendChild(assets);
+    box.appendChild(el("label", { for: "p-kw", text: "Keywords (comma separated)" })); box.appendChild(kws);
+    box.appendChild(el("p", { class: "small muted", text: D.unit.feed ? (D.unit.plan === "pro" ? "On Pro, only notices that mention one of these keywords are added (leave empty for all)." : "On Pro, these keywords also filter which notices are added.") : "Keywords help the AI scoring." }));
+    if (D.unit.plan === "pro") box.appendChild(el("label", {}, [dig, " Email me when new matching notices arrive"]));
+    box.appendChild(el("button", { class: "btn", style: "margin-top:10px", text: "Save", on: { click: function () {
+      api("profile", { assets: assets.value, keywords: kws.value, digest_on: dig.checked }).then(function () { D.unit.assets = assets.value; D.unit.keywords = kws.value; toast("Saved"); }).catch(fail);
+    } } }));
+  }
+
+  // ---- AI key
+  function renderAi() {
+    var box = clear(document.getElementById("ai"));
+    box.appendChild(el("h3", { text: "Your AI key" }));
+    box.appendChild(el("p", { class: "small", text: D.unit.ai_configured ? "A " + (D.providers[D.unit.ai_provider] || {}).label + " key is saved (" + D.unit.ai_key_hint + "). It is stored encrypted and only used for your desk." : "No key saved. Without a key nothing is scored. Pick a provider, create a free key, and paste it here." }));
+    var prov = el("select", { id: "a-prov" }, Object.keys(D.providers).map(function (k) { var o = el("option", { value: k, text: D.providers[k].label }); if (k === (D.unit.ai_provider || "gemini")) o.selected = true; return o; }));
+    var key = el("input", { id: "a-key", type: "password", autocomplete: "off", maxlength: "200", placeholder: "Paste your API key" });
+    var help = el("div", { class: "note small", style: "margin-top:10px" });
+    function showHelp() {
+      clear(help);
+      var p = D.providers[prov.value];
+      help.appendChild(el("div", { text: p.note }));
+      help.appendChild(el("a", { class: "btn small", style: "margin-top:8px", href: p.signup, target: "_blank", rel: "noopener", text: "Sign up ↗" }));
+    }
+    prov.addEventListener("change", showHelp);
+    box.appendChild(el("label", { for: "a-prov", text: "Provider" })); box.appendChild(prov);
+    box.appendChild(help); showHelp();
+    box.appendChild(el("label", { for: "a-key", text: "API key" })); box.appendChild(key);
+    var row = el("div", { class: "row", style: "margin-top:10px" });
+    row.appendChild(el("button", { class: "btn", text: "Save", on: { click: function () { api("ai_save", { provider: prov.value, key: key.value }).then(function (j) { D.unit = j.unit; key.value = ""; renderAi(); toast("Key saved"); }).catch(fail); } } }));
+    row.appendChild(el("button", { class: "btn alt", text: "Test", on: { click: function () { api("ai_test").then(function (j) { toast("The key works (" + j.model + ")"); }).catch(fail); } } }));
+    if (D.unit.ai_configured) row.appendChild(el("button", { class: "btn danger", text: "Remove", on: { click: function () { api("ai_remove").then(function (j) { D.unit = j.unit; renderAi(); toast("Key removed"); }).catch(fail); } } }));
+    box.appendChild(row);
+  }
+
+  // ---- plan
+  function renderPlan() {
+    var box = clear(document.getElementById("plan"));
+    var pro = D.unit.plan === "pro";
+    box.appendChild(el("h3", { text: pro ? "You are on Pro" : "You are on the free desk" }));
+    if (pro && D.unit.licence_expires) box.appendChild(el("p", { class: "small", text: "Paid until " + D.unit.licence_expires.slice(0, 10) + ". Each Whop renewal extends it." }));
+    var P = D.plans.pro;
+    box.appendChild(el("p", { text: P.name + " · " + P.price }));
+    box.appendChild(el("ul", {}, P.features.map(function (x) { return el("li", { text: x }); })));
+    if (!pro) {
+      if (D.whop_url) box.appendChild(el("p", {}, [el("a", { class: "btn", href: D.whop_url, target: "_blank", rel: "noopener", text: "Upgrade on Whop ↗" }), el("div", { class: "small muted", text: "Use the same email as this desk (" + D.unit.email + ") so it upgrades automatically." })]));
+      else box.appendChild(el("p", { class: "note small", text: "Pro checkout is not open yet. Your free desk keeps working in the meantime." }));
+    }
+    var lic = el("input", { id: "lic", maxlength: "300", placeholder: "DK1.…" });
+    box.appendChild(el("label", { for: "lic", text: "Have a licence key? Paste it here" })); box.appendChild(lic);
+    box.appendChild(el("button", { class: "btn alt", style: "margin-top:8px", text: "Apply key", on: { click: function () { api("licence", { key: lic.value }).then(function () { location.reload(); }).catch(fail); } } }));
+    box.appendChild(el("h3", { text: "Your desk link", style: "margin-top:22px" }));
+    box.appendChild(el("p", { class: "small", text: "Your emailed link is your login. If someone else may have it, get a fresh one: the old link stops working and the new one is emailed to " + D.unit.email + "." }));
+    box.appendChild(el("button", { class: "btn alt", text: "Send me a fresh link", on: { click: function () { if (!confirm("The current link will stop working. Continue?")) return; api("relink").then(function (j) { toast(j.message); }).catch(fail); } } }));
+  }
+
+  renderSignalTools(); renderSignals(); renderCalcs(); renderProfile(); renderAi(); renderPlan();
+}
+
+export function consoleApp() {
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      if (k === "text") n.textContent = attrs[k];
+      else if (k === "on") Object.keys(attrs.on).forEach(function (ev) { n.addEventListener(ev, attrs.on[ev]); });
+      else if (attrs[k] !== undefined && attrs[k] !== null && attrs[k] !== false) n.setAttribute(k, attrs[k] === true ? "" : attrs[k]);
+    });
+    (kids || []).forEach(function (c) { if (c !== null && c !== undefined && c !== false) n.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c); });
+    return n;
+  }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
+  function toast(t) { var b = el("div", { class: "toast", text: t }); document.body.appendChild(b); setTimeout(function () { b.remove(); }, 5000); }
+  function api(path, body) {
+    return fetch("/api/" + path, { method: body ? "POST" : "GET", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Requested-With": "deskos-console" }, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) { if (r.status === 401) { location.href = "/admin"; throw new Error("Logged out"); } return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }); })
+      .then(function (j) { if (!j.ok) throw new Error(j.error || "Failed"); return j; });
+  }
+  function fail(e) { toast(e.message); }
+  function table(heads, rows) {
+    return el("table", {}, [el("thead", {}, [el("tr", {}, heads.map(function (h) { return el("th", { text: h }); }))]), el("tbody", {}, rows)]);
+  }
+  function input(id, label, attrs) { var i = el(attrs && attrs.tag === "textarea" ? "textarea" : "input", Object.assign({ id: id }, attrs || {})); i.removeAttribute("tag"); return [el("label", { for: id, text: label }), i]; }
+  function select(id, label, opts, val) { return [el("label", { for: id, text: label }), el("select", { id: id }, opts.map(function (o) { var x = el("option", { value: o[0], text: o[1] }); if (o[0] === val) x.selected = true; return x; }))]; }
+  function v(id) { var n = document.getElementById(id); return n ? (n.type === "checkbox" ? n.checked : n.value) : ""; }
+  var META = null;
+  var pane = document.getElementById("pane");
+
+  function card(title, kids) { return el("div", { class: "card", style: "margin-bottom:14px" }, [title ? el("h3", { text: title }) : null].concat(kids)); }
+  function kv(obj) { return el("table", {}, [el("tbody", {}, Object.keys(obj).map(function (k) { return el("tr", {}, [el("td", { text: k }), el("td", { text: String(obj[k]) })]); }))]); }
+
+  var views = {
+    overview: function () {
+      return api("overview").then(function (j) {
+        clear(pane);
+        pane.appendChild(el("div", { class: "grid" }, [
+          card("Desks", [kv(j.desks)]), card("Leads", [kv(j.leads)]), card("Mail today", [kv(j.mail_today)]), card("Today's meters", [kv(j.meters)]),
+        ]));
+        pane.appendChild(card("Daily cycle", [el("p", { class: "small muted", text: "Runs by itself at 05:00 UTC: World Bank notices, Pro scoring and digests, one OpenStreetMap hunt, first touches (if AUTO_OUTREACH is on), licence expiry, clean-up." }),
+          el("p", { class: "small", text: "Last run: " + (j.last_cycle || "never") }),
+          el("button", { class: "btn small", text: "Run it now", on: { click: function (e) { e.target.disabled = true; api("cycle", {}).then(function (r) { toast("Done: " + JSON.stringify(r.result).slice(0, 300)); views.overview(); }).catch(function (er) { e.target.disabled = false; fail(er); }); } } })]));
+        pane.appendChild(card("Recent activity", [table(["When", "Event", "Desk", "Detail"], (j.audit || []).map(function (a) { return el("tr", {}, [el("td", { class: "small", text: a.at.slice(0, 16).replace("T", " ") }), el("td", { text: a.event }), el("td", { class: "small", text: a.unit_id }), el("td", { class: "small", text: a.detail })]); }))]));
+      });
+    },
+    desks: function () {
+      return api("units").then(function (j) {
+        clear(pane);
+        var res = el("div", { style: "margin-top:10px" });
+        pane.appendChild(card("Create a desk", [].concat(
+          input("u-firm", "Firm name", { maxlength: "120" }), input("u-email", "Email", { type: "email" }),
+          select("u-desk", "Desk", META.desks, "tender_esg"), select("u-cc", "Country", META.countries, "KE"), input("u-city", "City", {}),
+          [el("label", {}, [el("input", { id: "u-send", type: "checkbox", style: "width:auto", checked: true }), " Email the desk link to them"]),
+            el("button", { class: "btn", style: "margin-top:10px", text: "Create", on: { click: function () {
+              api("units/create", { firm_name: v("u-firm"), email: v("u-email"), desk: v("u-desk"), country_code: v("u-cc"), city: v("u-city"), send_email: v("u-send") })
+                .then(function (r) { clear(res).appendChild(el("div", { class: "ok-box" }, ["Created. Link: ", el("a", { href: r.link, target: "_blank", rel: "noopener", text: r.link }), r.emailed ? " (emailed)" : " (not emailed)"])); views.desks(); }).catch(fail);
+            } } }), res])));
+        var rows = (j.units || []).map(function (u) {
+          return el("tr", {}, [
+            el("td", {}, [el("b", { text: u.firm_name }), el("div", { class: "small muted", text: u.email })]),
+            el("td", { class: "small", text: u.desk + " · " + u.country_code }), el("td", { text: u.plan + (u.suspended ? " (suspended)" : "") }),
+            el("td", { class: "small", text: "signals " + u.signals + " · key " + (u.ai_configured ? "yes" : "no") }), el("td", { class: "small", text: (u.last_seen || "never").slice(0, 10) }),
+            el("td", {}, [
+              el("button", { class: "btn small alt", text: "Link", on: { click: function () { api("units/link", { unit_id: u.unit_id }).then(function (r) { prompt("Desk link (private):", r.link); }).catch(fail); } } }), " ",
+              el("button", { class: "btn small alt", text: u.plan === "pro" ? "Set free" : "Give Pro 35d", on: { click: function () { api("units/update", { unit_id: u.unit_id, plan: u.plan === "pro" ? "free" : "pro" }).then(views.desks).catch(fail); } } }), " ",
+              el("button", { class: "btn small alt", text: u.suspended ? "Unsuspend" : "Suspend", on: { click: function () { api("units/update", { unit_id: u.unit_id, suspended: !u.suspended }).then(views.desks).catch(fail); } } }), " ",
+              el("button", { class: "btn small danger", text: "Delete", on: { click: function () { if (confirm("Delete " + u.firm_name + " and all its signals?")) api("units/delete", { unit_id: u.unit_id }).then(views.desks).catch(fail); } } }),
+            ]),
+          ]);
+        });
+        pane.appendChild(card("Desks (" + (j.units || []).length + ")", [rows.length ? table(["Firm", "Desk", "Plan", "Use", "Last seen", ""], rows) : el("p", { class: "muted", text: "No desks yet." })]));
+      });
+    },
+    leads: function (status) {
+      status = status || "new";
+      return api("leads?status=" + encodeURIComponent(status)).then(function (j) {
+        clear(pane);
+        var res = el("div", { class: "small", style: "margin-top:8px" });
+        pane.appendChild(card("Find businesses on OpenStreetMap", [el("p", { class: "small muted", text: "One query per click (max 3 manual hunts a day). The daily cycle also runs one hunt by itself when fewer than 20 new leads are waiting." })].concat(
+          select("h-desk", "Desk", META.desks, "dmc_b2b"), select("h-cc", "Country", META.countries, "BW"),
+          [el("button", { class: "btn", style: "margin-top:10px", text: "Hunt", on: { click: function (e) { e.target.disabled = true; res.textContent = "Searching (can take 30 seconds)…"; api("leads/hunt", { desk: v("h-desk"), country_code: v("h-cc") }).then(function (r) { e.target.disabled = false; res.textContent = "Found " + r.found + ", new " + r.added + " (" + r.with_email + " with email)."; }).catch(function (er) { e.target.disabled = false; res.textContent = er.message; }); } } }), res])));
+        var qres = el("div", { class: "small", style: "margin-top:8px" });
+        pane.appendChild(card("First touches", [el("p", { class: "small muted", text: "One honest email per business, never repeated, with one-click unsubscribe and your postal address. Daily cap COLD_DAILY. Needs a mail lane and POSTAL_ADDRESS." }),
+          el("button", { class: "btn small", text: "Queue today's first touches now", on: { click: function () { api("outreach/queue", {}).then(function (r) { qres.textContent = "Queued " + r.queued + (r.reason ? " · " + r.reason : "") + (r.skipped.length ? " · skipped " + r.skipped.length : ""); }).catch(fail); } } }), qres]));
+        var filt = el("div", { class: "tabs" }, ["new", "contacted", "replied", "no_email", "skip", "dnc", "all"].map(function (s) { return el("button", { class: s === status ? "on" : "", text: s + (j.counts && j.counts[s] !== undefined ? " (" + j.counts[s] + ")" : ""), on: { click: function () { views.leads(s); } } }); }));
+        pane.appendChild(filt);
+        var rows = (j.leads || []).map(function (l) {
+          return el("tr", {}, [
+            el("td", {}, [el("b", { text: l.name }), el("div", { class: "small muted", text: l.category + " · " + l.desk })]),
+            el("td", { class: "small" }, [l.email || "-", l.website ? el("div", {}, [el("a", { href: /^https?:/.test(l.website) ? l.website : "https://" + l.website, target: "_blank", rel: "noopener", text: l.website })]) : null, l.phone ? el("div", { text: l.phone }) : null]),
+            el("td", { class: "small", text: [l.city, l.country_code].filter(Boolean).join(", ") }),
+            el("td", { class: "small" }, [l.status, l.note ? el("div", { class: "muted", text: l.note }) : null, el("div", {}, [el("a", { href: l.source_url, target: "_blank", rel: "noopener", text: "listing" })])]),
+            el("td", {}, ["replied", "dnc", "skip", "new"].map(function (s) { return el("button", { class: "btn small alt", style: "margin:2px", text: s === "new" ? "reset" : s, on: { click: function () { api("leads/status", { lead_id: l.lead_id, status: s }).then(function () { views.leads(status); }).catch(fail); } } }); }).concat(l.email ? [el("button", { class: "btn small alt", style: "margin:2px", text: "preview", on: { click: function () { api("outreach/preview", { lead_id: l.lead_id }).then(function (r) { alert(r.subject + "\n\n" + r.body); }).catch(fail); } } })] : [])),
+          ]);
+        });
+        pane.appendChild(card("Leads", [rows.length ? table(["Business", "Contact", "Where", "Status", ""], rows) : el("p", { class: "muted", text: "None." })]));
+        pane.appendChild(card("Add a lead by hand", [].concat(input("m-name", "Business name", {}), input("m-email", "Email", { type: "email" }), input("m-web", "Website", {}), select("m-desk", "Desk", META.desks, "tender_esg"), select("m-cc", "Country", META.countries, "KE"),
+          [el("button", { class: "btn small", style: "margin-top:10px", text: "Add", on: { click: function () { api("leads/add", { name: v("m-name"), email: v("m-email"), website: v("m-web"), desk: v("m-desk"), country_code: v("m-cc") }).then(function () { toast("Added"); views.leads(status); }).catch(fail); } } })])));
+      });
+    },
+    mail: function () {
+      return api("mail").then(function (j) {
+        clear(pane);
+        var lanes = (j.lanes || []).map(function (l) { return el("tr", {}, [el("td", { text: l.id }), el("td", { text: l.user }), el("td", { text: (l.state && l.state.status) + (l.state && l.state.cooldownUntil ? " · cooling until " + l.state.cooldownUntil : "") + (l.state && l.state.reason ? " · " + l.state.reason : "") }), el("td", { class: "small", text: "today: cold " + l.counts.cold + "/" + l.cold + " · other " + l.counts.tx + "/" + l.transactional + " · last hour " + l.counts.hour + "/" + l.hourly })]); });
+        pane.appendChild(card("Mail lanes", [lanes.length ? table(["Lane", "Box", "State", "Use"], lanes) : el("p", { class: "note", text: "No lane armed. Set MAILBOXES and MAILBOX_GM1_USER / MAILBOX_GM1_PASS." }),
+          el("div", { class: "row", style: "margin-top:10px" }, [el("button", { class: "btn small", text: "Send queued now", on: { click: function () { api("mail/drain", {}).then(function (r) { toast("Sent " + r.sent + ", failed " + r.failed + (r.reason ? " · " + r.reason : "")); views.mail(); }).catch(fail); } } }),
+            el("button", { class: "btn small alt", text: "Resume paused lanes", on: { click: function () { api("mail/resume", {}).then(function () { toast("Resumed"); views.mail(); }).catch(fail); } } })])]));
+        pane.appendChild(card("Outbox (latest 60)", [table(["Created", "To", "Kind", "Status", "Subject / error"], (j.outbox || []).map(function (o) { return el("tr", {}, [el("td", { class: "small", text: o.created_at.slice(0, 16).replace("T", " ") }), el("td", { class: "small", text: o.to_email }), el("td", { text: o.kind }), el("td", { text: o.status }), el("td", { class: "small" }, [o.subject, o.error ? el("div", { class: "muted", text: o.error }) : null])]); }))]));
+        pane.appendChild(card("Do not contact", [].concat(input("dnc-v", "Email or domain", {}), [el("button", { class: "btn small", style: "margin-top:8px", text: "Add", on: { click: function () { api("dnc", { entry: v("dnc-v") }).then(function () { toast("Added"); views.mail(); }).catch(fail); } } }),
+          el("p", { class: "small muted", text: (j.dnc || []).length + " entries: " + (j.dnc || []).slice(0, 30).map(function (d) { return d.entry; }).join(", ") })])));
+      });
+    },
+    posting: function () {
+      return api("posting").then(function (j) {
+        clear(pane);
+        pane.appendChild(card("Posting rails", [el("p", { class: "small muted", text: "DeskOS does not post automatically. These are the platforms you post to by hand; a rail without a handle shows as waiting for an account." }),
+          table(["Platform", "Handle", "Posts a week", "State", ""], (j.rails || []).map(function (r) {
+            var h = el("input", { value: r.handle, placeholder: "no account yet" }), n = el("input", { type: "number", value: String(r.per_week), style: "max-width:80px" });
+            return el("tr", {}, [el("td", { text: r.label }), el("td", {}, [h]), el("td", {}, [n]), el("td", { class: "small", text: r.parked ? "parked" : r.handle ? "on" : "on (waiting for account)" }),
+              el("td", {}, [el("button", { class: "btn small alt", text: "Save", on: { click: function () { api("rails/save", { rail: r.rail, handle: h.value, per_week: Number(n.value), parked: r.parked }).then(function () { toast("Saved"); views.posting(); }).catch(fail); } } }), " ",
+                el("button", { class: "btn small alt", text: r.parked ? "Unpark" : "Park", on: { click: function () { api("rails/save", { rail: r.rail, handle: r.handle, per_week: r.per_week, parked: !r.parked }).then(views.posting).catch(fail); } } })])]);
+          }))]));
+        var rows = (j.content || []).map(function (c) {
+          return el("tr", {}, [el("td", {}, [el("b", { text: c.headline }), el("div", { class: "small", text: c.body }), c.cta_url ? el("div", { class: "small muted", text: c.cta_url }) : null]), el("td", { class: "small", text: c.channels + " · " + c.desk }), el("td", { text: c.status }),
+            el("td", {}, [el("button", { class: "btn small alt", text: "Copy", on: { click: function () { navigator.clipboard.writeText(c.headline + "\n\n" + c.body + (c.cta_url ? "\n" + c.cta_url : "")).then(function () { toast("Copied"); }); } } }), " ",
+              el("button", { class: "btn small alt", text: c.status === "posted" ? "Mark draft" : "Mark posted", on: { click: function () { api("content/status", { item_id: c.item_id, status: c.status === "posted" ? "draft" : "posted" }).then(views.posting).catch(fail); } } }), " ",
+              el("button", { class: "btn small danger", text: "Delete", on: { click: function () { if (confirm("Delete this draft?")) api("content/delete", { item_id: c.item_id }).then(views.posting).catch(fail); } } })])]);
+        });
+        pane.appendChild(card("Content drafts", [rows.length ? table(["Draft", "Where", "Status", ""], rows) : el("p", { class: "muted", text: "No drafts." })]));
+        pane.appendChild(card("New draft", [].concat(input("c-head", "Headline", { maxlength: "200" }), input("c-body", "Text", { tag: "textarea", maxlength: "3000" }), input("c-ch", "Channels", { value: "LinkedIn, Facebook" }), select("c-desk", "Desk", META.desks, "tender_esg"), input("c-cta", "Link", { value: location.origin + "/start" }),
+          [el("button", { class: "btn small", style: "margin-top:10px", text: "Save draft", on: { click: function () { api("content/save", { headline: v("c-head"), body: v("c-body"), channels: v("c-ch"), desk: v("c-desk"), cta_url: v("c-cta") }).then(function () { toast("Saved"); views.posting(); }).catch(fail); } } })])));
+      });
+    },
+    setup: function () {
+      return api("setup").then(function (j) {
+        clear(pane);
+        pane.appendChild(card("Configuration", [table(["Item", "State", "What it does"], (j.checks || []).map(function (c) { return el("tr", {}, [el("td", { text: c.name }), el("td", {}, [el("span", { class: "pill " + (c.ok ? "ok" : "no"), text: c.ok ? "set" : "not set" })]), el("td", { class: "small", text: c.note })]); }))]));
+        pane.appendChild(card("Quota budget (Cloudflare free tier, target 20% or less)", [table(["Resource", "Free tier per day", "DeskOS cap", "Used today"], (j.quota || []).map(function (q) { return el("tr", {}, [el("td", { text: q[0] }), el("td", { text: q[1] }), el("td", { text: q[2] }), el("td", { text: q[3] })]); }))]));
+        pane.appendChild(card("Backup", [el("a", { class: "btn small alt", href: "/api/export", text: "Download JSON backup" }), el("p", { class: "small muted", text: "AI keys stay encrypted in the backup." })]));
+      });
+    },
+  };
+  var tabs = document.getElementById("tabs");
+  function show(name) {
+    tabs.querySelectorAll("button[data-tab]").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-tab") === name); });
+    clear(pane).appendChild(el("p", { class: "muted", text: "Loading…" }));
+    views[name]().catch(function (e) { clear(pane).appendChild(el("div", { class: "err-box", text: e.message })); });
+  }
+  tabs.addEventListener("click", function (e) { var t = e.target.closest("button[data-tab]"); if (t) show(t.getAttribute("data-tab")); });
+  api("meta").then(function (m) { META = m; show("overview"); }).catch(fail);
+}

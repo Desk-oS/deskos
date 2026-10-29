@@ -1,0 +1,48 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+jobs:
+  test-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Unit and integration tests
+        run: npm test
+      - name: Bundle guard (browser scripts are served from function source)
+        run: |
+          npx -y wrangler@4 deploy --dry-run --outdir .bundle > /dev/null
+          if grep -q "__name(" .bundle/index.js; then echo "keep_names leaked __name() into the bundle"; exit 1; fi
+      - name: Apply schema (idempotent) and seed drafts
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx -y wrangler@4 d1 execute deskos --remote --file schema.sql --yes
+          npx -y wrangler@4 d1 execute deskos --remote --file seed-content.sql --yes
+      - name: Deploy
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx -y wrangler@4 deploy
+      - name: Smoke test
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          sleep 5
+          curl -fsS https://deskos.deskos.workers.dev/health

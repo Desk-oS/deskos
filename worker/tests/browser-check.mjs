@@ -1,0 +1,135 @@
+// Real-browser check of the *bundled* Worker (what wrangler actually uploads).
+// Usage: wrangler deploy --dry-run --outdir .bundle && node tests/browser-check.mjs .bundle/index.js
+// Needs Playwright (PLAYWRIGHT_BROWSERS_PATH, NODE_PATH or a local install). Exits 1 on any failure.
+import http from "node:http";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
+import { armMail, makeEnv, mockFetch, wbPayload } from "./helpers.mjs";
+
+const bundle = path.resolve(process.argv[2] || ".bundle/index.js");
+const mod = await import(pathToFileURL(bundle).href);
+const worker = mod.default;
+const require = createRequire(process.env.PW_FROM ? path.join(process.env.PW_FROM, "x.js") : import.meta.url);
+const { chromium } = require("playwright");
+
+const env = makeEnv({ PUBLIC_URL: "http://127.0.0.1:8789" });
+const sent = armMail(env);
+globalThis.fetch = mockFetch([
+  ["https://search.worldbank.org/", () => wbPayload()],
+  ["https://generativelanguage.googleapis.com/", (u, init) => {
+    const ids = [...JSON.parse(init.body).contents[0].parts[0].text.matchAll(/"id":\s*(\d+)/g)].map((m) => Number(m[1]));
+    return { candidates: [{ content: { parts: [{ text: JSON.stringify(ids.map((id) => ({ id, score: 72, why: "Matches water ESIA work", next_step: "Send an EOI" }))) }] } }] };
+  }],
+]);
+
+const server = http.createServer(async (req, res) => {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const body = chunks.length ? Buffer.concat(chunks) : undefined;
+  const headers = { ...req.headers, "cf-connecting-ip": "203.0.113.9" };
+  const r = await worker.fetch(new Request("http://127.0.0.1:8789" + req.url, { method: req.method, headers, body: req.method === "GET" || req.method === "HEAD" ? undefined : body, redirect: "manual" }), env, { waitUntil: () => {} });
+  const h = {};
+  r.headers.forEach((v, k) => { h[k] = v; });
+  res.writeHead(r.status, h);
+  res.end(Buffer.from(await r.arrayBuffer()));
+});
+await new Promise((ok) => server.listen(8789, "127.0.0.1", ok));
+
+const problems = [];
+const shot = async (name) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, name + ".png"), fullPage: true }); };
+const check = (cond, msg) => { if (!cond) problems.push(msg); console.log((cond ? "  ok  " : "  FAIL ") + msg); };
+const browser = await chromium.launch();
+const page = await browser.newPage();
+page.on("pageerror", (e) => problems.push("page error: " + e.message));
+page.on("console", (m) => { if (m.type() === "error") problems.push("console error: " + m.text()); });
+page.on("dialog", (d) => d.accept());
+if (process.env.DEBUG_NET) page.on("response", async (r) => { if (r.url().includes("/api/")) console.log("NET", r.status(), r.url(), (await r.text().catch(() => "")).slice(0, 200)); });
+const B = "http://127.0.0.1:8789";
+
+try {
+  // landing and sign-up
+  await page.goto(B + "/");
+  check((await page.title()).includes("DeskOS"), "landing renders");
+  await shot("1-landing");
+  await page.goto(B + "/start?desk=tender_esg");
+  await page.fill("#f-firm", "Browser Test Engineering");
+  await page.fill("#f-email", "browser@test.example");
+  await page.selectOption("#f-country", "KE");
+  await page.click("#start-form button[type=submit]");
+  await page.waitForFunction(() => document.getElementById("start-msg").textContent.trim().length > 0, null, { timeout: 5000 });
+  const msg = await page.textContent("#start-msg");
+  check(/on its way|inbox/i.test(msg) && !/\/os\//.test(msg), "sign-up confirms by email without showing the link: " + msg.trim().slice(0, 80));
+  check(sent.length === 1, "welcome email sent once");
+
+  // open the desk from the emailed link
+  const mime = sent[0].mime, i = mime.indexOf("\r\n\r\n");
+  const text = Buffer.from(mime.slice(i + 4).replace(/\r\n/g, ""), "base64").toString("utf8");
+  const link = text.match(/https?:\/\/\S+\/os\/\S+/)[0].replace("http://127.0.0.1:8789", B);
+  await page.goto(link);
+  check(!page.url().includes("?k="), "key stripped from the address bar");
+  await page.waitForSelector("#signals table");
+  check((await page.textContent("#signals")).includes("ESIA consultant"), "real World Bank notice shown");
+  check(!(await page.textContent("#signals")).includes("Uganda"), "other-country notice not shown on free");
+
+  // add a signal
+  await page.click("button:text-is(\"Add a signal\")");
+  await page.fill("#s-title", "Gazette: new ESIA regulations");
+  await page.click("button:text-is(\"Add signal\")");
+  await page.waitForFunction(() => document.getElementById("signals").textContent.includes("Gazette: new ESIA"));
+  check(true, "manual signal added");
+
+  // calculators
+  await page.click("button[data-tab=calcs]");
+  const firstOut = page.locator("#calcs .calc").first().locator(".outs b").first();
+  const before = await firstOut.textContent();
+  const firstIn = page.locator("#calcs .calc").first().locator("input").first();
+  await firstIn.fill("123456");
+  const after = await firstOut.textContent();
+  check(before !== after && !/error/i.test(after), `calculator recomputes live (${before} -> ${after})`);
+  check((await page.locator("#calcs .calc").count()) === 10, "ten calculators on the desk");
+
+  // AI key + scoring (provider mocked server-side; the Worker makes the call, not the browser)
+  await page.click("button[data-tab=ai]");
+  await page.selectOption("#a-prov", "gemini");
+  await page.fill("#a-key", "AIzaSyBrowserTest-1234567890abcd");
+  await page.click("#ai button:text-is(\"Save\")");
+  await page.waitForFunction(() => document.getElementById("ai").textContent.includes("is saved"), null, { timeout: 5000 })
+    .catch(async (e) => { console.log("AI pane:", (await page.textContent("#ai")).slice(0, 300), "| body tail:", (await page.textContent("body")).slice(-300)); throw e; });
+  check(true, "AI key saved and masked");
+  await page.click("button[data-tab=signals]");
+  await page.click("button:text-is(\"Score unscored with my AI key\")");
+  await page.waitForFunction(() => document.getElementById("signals").textContent.includes("Matches water ESIA work"), null, { timeout: 5000 });
+  check(true, "scores from the provider shown");
+  await shot("2-desk-signals");
+
+  // sample desk: read-only
+  await page.goto(B + "/sample/dmc_b2b");
+  check((await page.textContent("body")).toLowerCase().includes("fictional"), "sample is labelled fictional");
+  await page.click("button[data-tab=calcs]");
+  check((await page.locator("#calcs .calc").count()) === 10, "sample calculators render");
+
+  // owner console
+  await page.goto(B + "/admin");
+  await page.fill("#pw", env.DESKOS_OWNER_PASSWORD);
+  await page.click("button[type=submit]");
+  await page.waitForSelector("#tabs");
+  await page.waitForFunction(() => document.getElementById("pane") && document.getElementById("pane").textContent.includes("Daily cycle"), null, { timeout: 5000 });
+  check(true, "console overview renders");
+  await page.click("button[data-tab=desks]");
+  await page.waitForFunction(() => document.getElementById("pane").textContent.includes("Browser Test Engineering"), null, { timeout: 5000 });
+  check(true, "console lists the new desk");
+  await shot("3-console-desks");
+  for (const t of ["leads", "mail", "posting", "setup"]) {
+    await page.click(`button[data-tab=${t}]`);
+    await page.waitForTimeout(300);
+    check((await page.textContent("#pane")).trim().length > 20, `console ${t} tab renders`);
+  }
+} catch (er) {
+  problems.push("exception: " + er.message);
+} finally {
+  await browser.close();
+  server.close();
+}
+if (problems.length) { console.error("\nPROBLEMS:\n" + problems.join("\n")); process.exit(1); }
+console.log("\nbrowser check passed");
