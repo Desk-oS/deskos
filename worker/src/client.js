@@ -78,8 +78,9 @@ export function deskApp(CALC) {
   var STAT = ["new", "reviewing", "pursuing", "submitted", "won", "lost", "skipped"];
   function daysLeft(d) {
     if (!d) return "";
-    var n = Math.ceil((Date.parse(d + "T23:59:59Z") - Date.now()) / 864e5);
-    return n < 0 ? "closed" : n === 0 ? "today" : n + " days";
+    var n = Math.round((Date.parse(d + "T00:00:00Z") - Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z")) / 864e5); // calendar days (UTC)
+    if (isNaN(n)) return "";
+    return n < 0 ? "closed" : n === 0 ? "today" : n === 1 ? "1 day" : n + " days";
   }
   function renderSignals() {
     var box = clear(document.getElementById("signals"));
