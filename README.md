@@ -41,7 +41,7 @@ Node 22+.
 
 ```
 cd worker
-npm test                                    # 36 tests
+npm test                                    # 38 tests
 npx wrangler deploy --dry-run --outdir .bundle
 node tests/browser-check.mjs .bundle/index.js   # needs Playwright + Chromium
 node tests/quota-measure.mjs

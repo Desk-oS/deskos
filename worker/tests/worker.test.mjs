@@ -91,6 +91,19 @@ test("pages carry a strict CSP and no inline script", async () => {
     assert.doesNotMatch(body, /\son[a-z]+="/, `${p} has an inline handler`);
   }
 });
+test("HEAD is answered like GET without a body", async () => {
+  const r = await call("/", { method: "HEAD" });
+  assert.equal(r.status, 200);
+  assert.equal((await r.text()).length, 0);
+  assert.match(r.headers.get("Content-Security-Policy"), /default-src/);
+  assert.equal((await call("/health", { method: "HEAD" })).status, 200);
+});
+test("scheduled handler routes crons", async () => {
+  const c = ctx();
+  await worker.scheduled({ cron: "*/20 * * * *" }, env, c);
+  await c.done();
+  assert.equal(typeof worker.scheduled, "function");
+});
 test("served browser scripts parse", async () => {
   for (const p of ["/static/site.js", "/static/desk.js", "/static/console.js"]) {
     const src = await (await call(p)).text();

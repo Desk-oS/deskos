@@ -573,6 +573,18 @@ async function sampleData(env, desk) {
 // ---------------------------------------------------------------- router
 export default {
   async fetch(request, env, ctx) {
+    // HEAD (uptime monitors, link checkers) is answered like GET, without a body.
+    if (request.method === "HEAD") {
+      const r = await route(new Request(request.url, { method: "GET", headers: request.headers }), env, ctx);
+      return new Response(null, { status: r.status, headers: r.headers });
+    }
+    return route(request, env, ctx);
+  },
+  scheduled,
+};
+
+async function route(request, env, ctx) {
+  {
     const url = new URL(request.url);
     let path = url.pathname;
     if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
@@ -699,17 +711,17 @@ export default {
       console.error("deskos", er && er.stack);
       return json({ ok: false, error: "Something went wrong on our side." }, 500);
     }
-  },
+  }
+}
 
-  async scheduled(event, env, ctx) {
+async function scheduled(event, env, ctx) {
     if (!configured(env)) { console.error("deskos cron: not configured"); return; }
     if (event.cron === "0 5 * * *") {
       ctx.waitUntil(dailyCycle(env).then((r) => console.log("daily", JSON.stringify(r).slice(0, 1500))).catch((er) => console.error("daily", er && er.stack)));
       return;
     }
     ctx.waitUntil(mail.processOutbox(env, mailOpts(env)).catch((er) => console.error("mail", er && er.message)));
-  },
-};
+}
 
 async function unsubscribe(env, url) {
   const em = String(url.searchParams.get("e") || "").trim().toLowerCase().slice(0, 200);
