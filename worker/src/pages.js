@@ -73,7 +73,8 @@ export function productCard(env, p, opts = {}) {
   const buy = url
     ? `<p><a class="btn small" href="${esc(url)}" rel="noopener" target="_blank">${p.kind === "plan" ? "Upgrade on Whop" : "Buy on Whop"} ↗</a></p>${sameEmail ? `<p class="small muted">Use the same email as your desk so it switches on by itself.</p>` : ""}`
     : `<p class="small muted">Checkout opens soon. Write to us or reply to any DeskOS email and we will hold your place.</p>`;
-  return `<div class="card"><h3>${esc(p.name)} <span class="pill">${esc(p.price)}</span></h3><p class="feel">${esc(p.feeling)}</p>
+  const founding = url && p.founding && String(env[p.founding.env] || "").toLowerCase() !== "off" && !opts.nobuy ? `<p class="note small">${esc(p.founding.text)}</p>` : "";
+  return `<div class="card"><h3>${esc(p.name)} <span class="pill">${esc(p.price)}</span></h3><p class="feel">${esc(p.feeling)}</p>${founding}
 <p class="small"><b>For:</b> ${esc(p.who)}</p><ul class="small">${p.gets.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>
 <p class="small"><b>When:</b> ${esc(p.when)}</p><p class="small"><b>Our promise:</b> ${esc(p.promise)}</p>${opts.nobuy ? "" : buy}</div>`;
 }

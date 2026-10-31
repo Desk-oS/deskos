@@ -169,3 +169,13 @@ test("the cheat sheets' worked examples add up", () => {
   assert.equal(Math.round(4000 / 0.65), 6154); assert.equal(5400 * 0.8, 4320); assert.equal(Math.round((4320 - 4000) / 5400 * 100), 6);
   assert.equal(0.25 / 1.25, 0.2);
 });
+
+test("Bid Desk founding offer: shown only with a live Whop checkout, and can be switched off", async () => {
+  const { productCard } = await import("../src/pages.js");
+  const { PRODUCTS: P } = await import("../src/catalog.js");
+  assert.ok(!productCard({}, P.bid_desk).includes("BIDDESK-FOUNDING"), "no checkout, no promo line");
+  const live = productCard({ WHOP_URL_BID_DESK: "https://whop.com/checkout/plan_1" }, P.bid_desk);
+  assert.match(live, /\$140 a month for your first 3 months with code BIDDESK-FOUNDING/);
+  assert.ok(!productCard({ WHOP_URL_BID_DESK: "https://whop.com/checkout/plan_1", BIDDESK_FOUNDING: "off" }, P.bid_desk).includes("BIDDESK-FOUNDING"));
+  assert.ok(!productCard({ WHOP_URL_MEMO: "https://whop.com/checkout/plan_2" }, P.memo).includes("founding"));
+});

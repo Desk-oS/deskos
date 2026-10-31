@@ -105,6 +105,9 @@ export const PRODUCTS = {
     when: "Intake form at once; first shortlist the Monday after your intake; each memo within 3 working days of your request.",
     promise: "If the first month's shortlist is not useful to you, say so before the second payment and we refund the first month.",
     intake: "bid",
+    // Approved 2026-10-31 (Codex Part 3): Whop promo BIDDESK-FOUNDING, $50 off a month for 3 months, 5 codes, one per firm.
+    // Shown only once the Whop checkout exists; set BIDDESK_FOUNDING = "off" when the five places are taken.
+    founding: { code: "BIDDESK-FOUNDING", env: "BIDDESK_FOUNDING", text: "Founding offer for the first 5 firms: $140 a month for your first 3 months with code BIDDESK-FOUNDING at checkout, then $190." },
   },
   memo: {
     id: "memo", env: "MEMO", kind: "service", billing: "one_time", usd: 49, price: "$49 once", name: "Bid / No-Bid Memo",
