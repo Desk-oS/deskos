@@ -1,7 +1,7 @@
 // DeskOS Worker: public site, buyer desks, owner console, Whop webhook, daily cycle and mail drain.
 // Honest by construction: the only automatic signals are real World Bank notices; AI scoring only runs on
 // the buyer's own key; leads come from public OpenStreetMap listings.
-import { AI_PROVIDERS, DESKS, REGIONS, SIGNAL_LIMIT, VERSION, countryName, regionOf } from "./catalog.js";
+import { AI_PROVIDERS, DESKS, PRODUCTS, REGIONS, SIGNAL_LIMIT, VERSION, countryName, regionOf } from "./catalog.js";
 import { makeCalc } from "./calc.js";
 import { consoleApp, deskApp, siteApp } from "./client.js";
 import { AiError, scoreSignals, testKey } from "./ai.js";
@@ -15,15 +15,21 @@ import {
 import * as mail from "./mail.js";
 import { firstTouch, mailOpts, queueFirstTouches, sendDeskLink, unsubscribeUrl } from "./outreach.js";
 import {
-  FAVICON_SVG, adminLoginPage, adminShell, deskPage, guidePage, guidesIndex, landingPage, linkProblemPage, lostPage, messagePage, startPage, termsPage,
+  FAVICON_SVG, adminLoginPage, adminShell, deskPage, freePage, guidePage, guidesIndex, landingPage, linkProblemPage, lostPage, messagePage, orderPage, startPage, tendersCountry, tendersIndex, termsPage,
 } from "./pages.js";
+import { FREE_PAGES } from "./free.js";
+import { countryNotices } from "./outreach.js";
 import { buildPdf } from "./pdf.js";
+import {
+  checkSubToken, checkoutUrl, confirmSub, createOrder, deliver, leaveSub, orderFromRequest, orderLink, packFile, packList, packType,
+  resolveProduct, saveIntake, sendOrderEmail, subscribe, weeklyDigests,
+} from "./shop.js";
 
 // ---------------------------------------------------------------- limits (quota budget, see docs/QUOTA.md)
 export const CAPS = {
   signups_day: 60, signups_ip_day: 5, lost_ip_day: 5, login_fail_ip_day: 10,
   hunts_manual_day: 3, ai_calls_day: 300, ai_calls_unit_day: 20, digests_day: 40,
-  cron_ai_units: 15, signal_adds_unit_day: 50, relinks_unit_day: 3,
+  cron_ai_units: 15, signal_adds_unit_day: 50, relinks_unit_day: 3, subscribes_ip_day: 5, intakes_order_day: 10,
 };
 
 // Browser scripts are served from function source. If a bundler ever wraps functions in esbuild's
@@ -155,7 +161,6 @@ export async function handleWhop(env, ctx, request, raw) {
   const email = String((d.user && d.user.email) || d.email || (d.member && d.member.email) || d.customer_email || "").trim().toLowerCase();
   const planId = String(d.plan_id || (d.plan && d.plan.id) || (d.membership && d.membership.plan_id) || "");
   const meta = d.metadata || (d.membership && d.membership.metadata) || {};
-  const proPlans = String(env.WHOP_PLAN_PRO || "").split(",").map((x) => x.trim()).filter(Boolean);
   const activate = /payment[._]succeeded|membership[._](went_valid|activated)/.test(event);
   const deactivate = /membership[._](went_invalid|deactivated|cancel)|refund|dispute|chargeback/.test(event);
   const record = (unitId, note) => env.DB.batch([
@@ -163,10 +168,54 @@ export async function handleWhop(env, ctx, request, raw) {
     env.DB.prepare("INSERT INTO audit (at, event, unit_id, detail) VALUES (?, 'WHOP', ?, ?)").bind(nowIso(), unitId || "", clip(`${event} ${email} plan=${planId} ${note}`, 300)),
   ]);
   if (!activate && !deactivate) { await record("", "ignored event"); return json({ ok: true, ignored: event || "unknown event" }); }
-  if (proPlans.length && planId && !proPlans.includes(planId)) { await record("", "not a Pro plan"); return json({ ok: true, ignored: "plan" }); }
+  const product = resolveProduct(env, d);
+  if (!product) { await record("", "not a DeskOS plan"); return json({ ok: true, ignored: "plan" }); }
   let unit = null;
   if (meta.unit_id) unit = await env.DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(String(meta.unit_id)).first();
   if (!unit && email) unit = await env.DB.prepare("SELECT * FROM units WHERE email = ? ORDER BY created_at DESC LIMIT 1").bind(email).first();
+
+  // ---- one-time services and the pack: an order per payment
+  if (PRODUCTS[product].billing === "one_time") {
+    const ref = String(d.id || (d.payment && d.payment.id) || "");
+    if (deactivate) {
+      const r = ref ? await env.DB.prepare("UPDATE orders SET status = 'refunded', updated_at = ? WHERE whop_ref = ?").bind(nowIso(), ref).run() : { meta: { changes: 0 } };
+      await record(unit && unit.unit_id, `${product} refunded (${Number(r.meta.changes) ? "order closed" : "no matching order"})`);
+      return json({ ok: true, refunded: Number(r.meta.changes) > 0 });
+    }
+    if (!/payment/.test(event)) { await record("", `${product}: membership event, the payment event carries the order`); return json({ ok: true, ignored: "membership event for a one-time product" }); }
+    if (!email) { await record("", `${product}: no email`); return json({ ok: true, ignored: "no email" }); }
+    const { order, created } = await createOrder(env, { product, email, unit_id: unit ? unit.unit_id : "", whop_ref: ref || `hook:${hookId}` });
+    if (created) await sendOrderEmail(env, ctx, order);
+    await record(unit && unit.unit_id, `${product} order ${order.order_id}${created ? "" : " (already recorded)"}`);
+    return json({ ok: true, product, order_id: order.order_id, created });
+  }
+
+  // ---- Bid Desk: a running service order that also carries Pro
+  if (product === "bid_desk") {
+    const open = email ? await env.DB.prepare("SELECT * FROM orders WHERE product = 'bid_desk' AND email = ? AND status NOT IN ('cancelled', 'refunded') ORDER BY created_at DESC LIMIT 1").bind(email).first() : null;
+    if (deactivate) {
+      if (open) await env.DB.prepare("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE order_id = ?").bind(nowIso(), open.order_id).run();
+      if (unit) await env.DB.prepare("UPDATE units SET plan = 'free', licence_key = '', licence_expires = '', updated_at = ? WHERE unit_id = ?").bind(nowIso(), unit.unit_id).run();
+      else if (email) await env.DB.prepare("DELETE FROM settings WHERE k = ?").bind(`pending_pro:${email}`).run();
+      await record(unit && unit.unit_id, "bid desk ended: order cancelled, desk back to free");
+      return json({ ok: true, cancelled: Boolean(open) });
+    }
+    if (!email) { await record("", "bid desk: no email"); return json({ ok: true, ignored: "no email" }); }
+    const expires = new Date(Date.now() + 35 * 864e5).toISOString();
+    if (unit) { if (!(unit.plan === "pro" && Date.parse(unit.licence_expires || 0) > Date.now() + 30 * 864e5)) await grantPro(env, unit, expires, `whop bid desk ${event}`); }
+    else await env.DB.prepare("INSERT INTO settings (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at").bind(`pending_pro:${email}`, JSON.stringify({ expires }), nowIso()).run();
+    if (open) {
+      await env.DB.prepare("UPDATE orders SET paid_until = ?, updated_at = ? WHERE order_id = ?").bind(expires, nowIso(), open.order_id).run();
+      await record(unit && unit.unit_id, `bid desk renewed ${open.order_id}`);
+      return json({ ok: true, product, order_id: open.order_id, created: false });
+    }
+    const { order } = await createOrder(env, { product, email, unit_id: unit ? unit.unit_id : "", whop_ref: `bid:${email}:${hookId}`, paid_until: expires });
+    await sendOrderEmail(env, ctx, order, unit ? { deskLink: await deskLink(env, unit) } : { noDesk: true });
+    await record(unit && unit.unit_id, `bid desk started ${order.order_id}`);
+    return json({ ok: true, product, order_id: order.order_id, created: true });
+  }
+
+  // ---- Pro (the original behaviour)
   if (deactivate) {
     if (unit) await env.DB.prepare("UPDATE units SET plan = 'free', licence_key = '', licence_expires = '', updated_at = ? WHERE unit_id = ?").bind(nowIso(), unit.unit_id).run();
     else if (email) await env.DB.prepare("DELETE FROM settings WHERE k = ?").bind(`pending_pro:${email}`).run();
@@ -181,8 +230,8 @@ export async function handleWhop(env, ctx, request, raw) {
     await record("", "pending: no desk yet");
     if (mail.mailArmed(env)) {
       await mail.sendNow(env, ctx, { to: email, kind: "licence", ref: "pending", subject: "Thank you for buying DeskOS Pro: one step left", body: [
-        "Hello,", "", "Thank you for buying DeskOS Pro.", "",
-        `There is no desk for ${email} yet. Create one here with this same email address and it starts on Pro automatically:`, `${publicUrl(env)}/start`, "",
+        "Hello,", "", "Thank you for buying DeskOS Pro. You are one step away from mornings without the tab-hunting.", "",
+        `There is no desk for ${email} yet. Create one here with this same email address and it starts on Pro by itself:`, `${publicUrl(env)}/start`, "",
         "Questions: just reply to this email.", "", "DeskOS"].join("\n") }, mailOpts(env));
     }
     return json({ ok: true, pending: true });
@@ -195,7 +244,7 @@ export async function handleWhop(env, ctx, request, raw) {
   await record(unit.unit_id, "pro until " + expires.slice(0, 10));
   if (mail.mailArmed(env)) {
     await mail.sendNow(env, ctx, { to: unit.email, kind: "licence", ref: unit.unit_id, subject: "Your DeskOS Pro is active", body: [
-      `Hello ${unit.firm_name} team,`, "", `Thank you for buying DeskOS Pro. Your desk is on Pro until ${expires.slice(0, 10)}; each renewal extends it.`, "",
+      `Hello ${unit.firm_name} team,`, "", `Thank you for choosing DeskOS Pro. From tomorrow morning, the notices that match your work come to you. Your desk is on Pro until ${expires.slice(0, 10)}; each renewal extends it.`, "",
       `Open your desk: ${await deskLink(env, unit)}`, "", `Licence key (you only need it if the desk did not upgrade by itself; paste it in the Plan tab):`, key, "",
       "Questions: just reply to this email.", "", "DeskOS"].join("\n") }, mailOpts(env));
   }
@@ -204,7 +253,7 @@ export async function handleWhop(env, ctx, request, raw) {
 
 // ---------------------------------------------------------------- daily cycle
 export async function dailyCycle(env, opts = {}) {
-  const out = { feed: {}, scored: 0, digests: 0, hunt: null, outreach: null, expired: 0, pruned: {} };
+  const out = { feed: {}, scored: 0, digests: 0, weekly: null, hunt: null, outreach: null, expired: 0, pruned: {} };
   const fetcher = opts.fetch;
   // 1. World Bank notices for tender desks: one request per region with active desks
   const regions = ((await env.DB.prepare("SELECT DISTINCT region FROM units WHERE desk = 'tender_esg' AND suspended = 0").all()).results || []).map((r) => r.region);
@@ -247,6 +296,8 @@ export async function dailyCycle(env, opts = {}) {
       out.digests++;
     }
   }
+  // 4b. the free Monday tender email: a small daily batch of subscribers whose week is up (drip, never a blast)
+  out.weekly = await weeklyDigests(env, { fetch: fetcher }).catch((er) => ({ error: er.message }));
   // 5. one OpenStreetMap hunt when the queue of new leads is short
   if (String(env.AUTO_HUNT || "on") === "on") {
     const waiting = Number(((await env.DB.prepare("SELECT COUNT(*) AS n FROM leads WHERE status = 'new'").first()) || {}).n) || 0;
@@ -376,7 +427,7 @@ async function adminApi(env, ctx, request, url, path) {
     case "outreach/preview": {
       const l = await DB.prepare("SELECT * FROM leads WHERE lead_id = ?").bind(String(body.lead_id || "")).first();
       if (!l) return json({ ok: false, error: "lead not found" }, 404);
-      const t = firstTouch(env, l);
+      const t = firstTouch(env, l, DESKS[l.desk] && DESKS[l.desk].feed ? await regionNotices(env, regionOf(l.country_code)) : []);
       return json({ ok: true, subject: t.subject, body: `${t.body}\n\n--\nNot interested? Unsubscribe in one click: ${await unsubscribeUrl(env, l.email || "x@example.com")} (or reply "stop").\nDeskOS · ${env.POSTAL_ADDRESS || "[POSTAL_ADDRESS not set: nothing will be sent]"}` });
     }
     case "mail": {
@@ -399,6 +450,33 @@ async function adminApi(env, ctx, request, url, path) {
         DB.prepare("UPDATE outbox SET status = 'failed', error = 'dnc' WHERE status = 'queued' AND kind = 'first' AND (to_email = ? OR to_email LIKE ?)").bind(e, `%@${e}`),
       ]);
       return json({ ok: true });
+    }
+    case "orders": {
+      const rows = (await DB.prepare("SELECT * FROM orders ORDER BY CASE status WHEN 'intake' THEN 0 WHEN 'paid' THEN 1 WHEN 'active' THEN 2 ELSE 3 END, created_at DESC LIMIT 200").all()).results || [];
+      const out = [];
+      for (const o of rows) out.push({ ...o, name: PRODUCTS[o.product] ? PRODUCTS[o.product].name : o.product, when: PRODUCTS[o.product] ? PRODUCTS[o.product].when : "", link: await orderLink(env, o),
+        delivered: Number(((await DB.prepare("SELECT COUNT(*) AS n FROM deliverables WHERE order_id = ?").bind(o.order_id).first()) || {}).n) || 0 });
+      const subs = (await DB.prepare("SELECT status, COUNT(*) AS n FROM subscribers GROUP BY status").all()).results.reduce((m, r) => ((m[r.status] = r.n), m), {});
+      return json({ ok: true, orders: out, subscribers: subs });
+    }
+    case "orders/deliver": {
+      const o = await DB.prepare("SELECT * FROM orders WHERE order_id = ?").bind(String(body.order_id || "")).first();
+      if (!o) return json({ ok: false, error: "order not found" }, 404);
+      const r = await deliver(env, ctx, o, body.title, body.body);
+      return json(r, r.ok ? 200 : 400);
+    }
+    case "orders/status": {
+      const st = String(body.status || "");
+      if (!["paid", "intake", "active", "delivered", "refunded", "cancelled"].includes(st)) return json({ ok: false, error: "bad status" }, 400);
+      const r = await DB.prepare("UPDATE orders SET status = ?, updated_at = ? WHERE order_id = ?").bind(st, nowIso(), String(body.order_id || "")).run();
+      if (!Number(r.meta.changes)) return json({ ok: false, error: "order not found" }, 404);
+      await audit(DB, "ORDER_STATUS", "", `${body.order_id} ${st}`);
+      return json({ ok: true });
+    }
+    case "orders/resend": {
+      const o = await DB.prepare("SELECT * FROM orders WHERE order_id = ?").bind(String(body.order_id || "")).first();
+      if (!o) return json({ ok: false, error: "order not found" }, 404);
+      return json({ ok: true, emailed: Boolean(await sendOrderEmail(env, ctx, o)) });
     }
     case "posting": {
       const rails = (await DB.prepare("SELECT * FROM rails ORDER BY rail").all()).results;
@@ -433,9 +511,10 @@ async function adminApi(env, ctx, request, url, path) {
         { name: "Mail lane (MAILBOXES + MAILBOX_GM1_USER/PASS)", ok: lanes.length > 0, note: lanes.length ? `Lane ${lanes[0].id}: ${lanes[0].user}` : "Gmail app password lane for desk links, licences, digests and first touches." },
         { name: "POSTAL_ADDRESS", ok: String(env.POSTAL_ADDRESS || "").trim().length >= 10, note: "Required in every first-touch email. Without it no cold email is sent." },
         { name: "AUTO_OUTREACH", ok: env.AUTO_OUTREACH === "on", note: "on = the daily cycle queues first touches (cap COLD_DAILY, now " + (env.COLD_DAILY || 12) + ")." },
-        { name: "WHOP_URL_PRO", ok: Boolean(env.WHOP_URL_PRO), note: "Pro checkout link shown in desks. Without it desks say Pro checkout is not open yet." },
+        ...Object.values(PRODUCTS).map((p) => ({ name: `WHOP_URL_${p.env}`, ok: Boolean(checkoutUrl(env, p.id)), note: `${p.name} (${p.price}) checkout link. Without it the page says checkout opens soon. Plan id(s): WHOP_PLAN_${p.env}.` })),
+        { name: "OWNER_EMAIL", ok: Boolean(env.OWNER_EMAIL || env.SUPPORT_EMAIL), note: "Where intake forms for paid services are sent (falls back to SUPPORT_EMAIL)." },
         { name: "WHOP_WEBHOOK_SECRET", ok: Boolean(env.WHOP_WEBHOOK_SECRET), note: "Verifies Whop webhooks at /hook/whop. Without it the webhook refuses everything." },
-        { name: "WHOP_PLAN_PRO", ok: Boolean(env.WHOP_PLAN_PRO), note: "Whop plan id(s) that mean Pro. Without it any paid Whop event for a known email upgrades to Pro." },
+        { name: "Whop plan ids", ok: Object.values(PRODUCTS).some((p) => env[`WHOP_PLAN_${p.env}`]), note: "WHOP_PLAN_PRO, _BID_DESK, _MEMO, _SETUP, _PACK (or product metadata deskos_product). With none set, any paid Whop event means Pro." },
         { name: "SUPPORT_EMAIL", ok: Boolean(env.SUPPORT_EMAIL), note: "Shown in guides, terms and emails." },
       ];
       const meters = (await DB.prepare("SELECT k, n FROM meter WHERE day = ?").bind(today()).all()).results.reduce((o, r) => ((o[r.k] = r.n), o), {});
@@ -554,6 +633,10 @@ function csvCell(v) {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
+function deskServices(env) {
+  return ["bid_desk", "memo", "setup", "pack"].map((id) => ({ id, name: PRODUCTS[id].name, price: PRODUCTS[id].price, feeling: PRODUCTS[id].feeling, url: checkoutUrl(env, id) }));
+}
+
 // ---------------------------------------------------------------- sample desk
 const SAMPLE_REGION = { tender_esg: "AFRICA", customs_ip: "LATAM", dmc_b2b: "AFRICA" };
 const SAMPLE_COUNTRY = { tender_esg: "KE", customs_ip: "CO", dmc_b2b: "BW" };
@@ -566,7 +649,7 @@ async function sampleData(env, desk) {
   }
   return {
     unit: { unit_id: "sample", firm_name: "Sample firm (fictional)", email: "you@yourfirm.example", desk, country_code: cc, country_name: `${REGIONS[SAMPLE_REGION[desk]].label} (sample)`, plan: "free", assets: "", keywords: "", digest_on: false, ai_provider: "", ai_configured: false, feed: Boolean(DESKS[desk].feed) },
-    signals, calculators: DESKS[desk].calculators, whop_url: "",
+    signals, calculators: DESKS[desk].calculators, whop_url: "", services: deskServices(env),
   };
 }
 
@@ -594,12 +677,13 @@ async function route(request, env, ctx) {
     if (path === "/favicon.svg" || path === "/favicon.ico") return new Response(FAVICON_SVG, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
     if (path === "/robots.txt") return text(`User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /os/\nAllow: /\nSitemap: ${publicUrl(env)}/sitemap.xml\n`, 200, { "Cache-Control": "public, max-age=86400" });
     if (path === "/sitemap.xml") {
-      const locs = ["/", "/start", "/guides", "/terms", ...Object.keys(DESKS).flatMap((d) => [`/guides/${d}`, `/sample/${d}`])];
+      const locs = ["/", "/start", "/guides", "/terms", "/tenders", ...Object.keys(DESKS).flatMap((d) => [`/guides/${d}`, `/sample/${d}`]),
+        ...Object.keys(FREE_PAGES).map((s) => `/free/${s}`), ...Object.values(REGIONS).flatMap((r) => Object.keys(r.countries)).map((cc) => `/tenders/${cc.toLowerCase()}`)];
       return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${locs.map((l) => `<url><loc>${publicUrl(env)}${l}</loc></url>`).join("")}</urlset>`, { headers: { "Content-Type": "application/xml", "Cache-Control": "public, max-age=86400" } });
     }
     if (STATIC_JS[path]) return new Response(STATIC_JS[path](), { headers: { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "public, max-age=600", "X-Content-Type-Options": "nosniff" } });
     if (path === "/health" || path === "/deskos/health") {
-      return json({ ok: configured(env), service: "deskos", version: VERSION, mail_armed: mail.mailArmed(env), outreach: env.AUTO_OUTREACH === "on" && String(env.POSTAL_ADDRESS || "").trim().length >= 10, whop: Boolean(env.WHOP_WEBHOOK_SECRET && env.WHOP_URL_PRO) }, configured(env) ? 200 : 503, { "Cache-Control": "public, max-age=60" });
+      return json({ ok: configured(env), service: "deskos", version: VERSION, mail_armed: mail.mailArmed(env), outreach: env.AUTO_OUTREACH === "on" && String(env.POSTAL_ADDRESS || "").trim().length >= 10, whop: Boolean(env.WHOP_WEBHOOK_SECRET && Object.keys(PRODUCTS).some((id) => checkoutUrl(env, id))) }, configured(env) ? 200 : 503, { "Cache-Control": "public, max-age=60" });
     }
     if (!configured(env)) return json({ ok: false, error: "DeskOS is not configured yet (DESKOS_ADMIN_TOKEN and DESKOS_LICENSE_SECRET, 24+ characters)." }, 503);
 
@@ -619,9 +703,62 @@ async function route(request, env, ctx) {
         const s = /^\/sample\/([a-z0-9_]+)$/.exec(path);
         if (s && DESKS[s[1]]) return html(deskPage(await sampleData(env, s[1]), { sample: true }), 200, { "Cache-Control": "public, max-age=600" });
         if (path === "/unsubscribe") return unsubscribe(env, url);
+        const fp = /^\/free\/([a-z-]+)(\.pdf)?$/.exec(path);
+        if (fp && FREE_PAGES[fp[1]]) {
+          if (fp[2]) return new Response(buildPdf(FREE_PAGES[fp[1]].title, [{ p: FREE_PAGES[fp[1]].lead }, ...FREE_PAGES[fp[1]].blocks]), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="DeskOS-${fp[1]}.pdf"`, "Cache-Control": "public, max-age=3600" } });
+          return html(freePage(fp[1]), 200, { "Cache-Control": "public, max-age=600" });
+        }
+        if (path === "/tenders") return html(tendersIndex(), 200, { "Cache-Control": "public, max-age=600" });
+        const tc = /^\/tenders\/([a-z]{2})$/.exec(path);
+        if (tc && regionOf(tc[1].toUpperCase())) {
+          const cc = tc[1].toUpperCase();
+          return html(tendersCountry(cc, countryNotices(await regionNotices(env, regionOf(cc)), cc).slice(0, 60)), 200, { "Cache-Control": "public, max-age=1800" });
+        }
+        if (path === "/tenders/confirm" || path === "/tenders/leave") {
+          const em = String(url.searchParams.get("e") || "").trim().toLowerCase().slice(0, 200);
+          const purpose = path.endsWith("confirm") ? "confirm" : "leave";
+          if (!(await checkSubToken(env, em, purpose, url.searchParams.get("t")))) return html(messagePage("Link incomplete", "That link is incomplete. Reply to the email instead and we will sort it out.", false), 400);
+          if (purpose === "confirm") { await confirmSub(env, em); return html(messagePage("You are on the Monday email", "Thank you. Your first email arrives on the next run with open notices for your country. Every email has a one-click way out.", true)); }
+          await leaveSub(env, em);
+          return html(messagePage("You have left the Monday email", "No more Monday emails will be sent to this address. You are welcome back any time.", true));
+        }
+        const om = /^\/order\/(ord-[a-z0-9]{10})(?:\/file\/([A-Za-z0-9._-]+))?$/.exec(path);
+        if (om) {
+          const order = await orderFromRequest(env, om[1], url.searchParams.get("t"));
+          if (!order) return html(messagePage("Order link needed", "Open the link from your DeskOS purchase email. If it is lost, reply to that email and we will send it again.", false), 403);
+          if (om[2]) {
+            if (PRODUCTS[order.product].kind !== "download" || ["refunded", "cancelled"].includes(order.status)) return html(messagePage("Not available", "These files are not part of this order.", false), 403);
+            const bytes = packFile(om[2]);
+            if (!bytes) return html(messagePage("Not found", "That file is not in the pack.", false), 404);
+            return new Response(bytes, { headers: { "Content-Type": packType(om[2]), "Content-Disposition": `attachment; filename="${om[2]}"`, "Cache-Control": "private, no-store" } });
+          }
+          const dl = (await env.DB.prepare("SELECT title, body, created_at FROM deliverables WHERE order_id = ? ORDER BY id DESC").bind(order.order_id).all()).results || [];
+          return html(orderPage(order, url.searchParams.get("t"), dl, packList()), 200, { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" });
+        }
         if (path === "/admin") return (await adminSession(env, request)) ? html(adminShell()) : html(adminLoginPage());
       }
       if (method === "POST" && path === "/unsubscribe") return unsubscribe(env, url);
+      if (method === "POST" && path === "/tenders/leave") {
+        const em = String(url.searchParams.get("e") || "").trim().toLowerCase().slice(0, 200);
+        if (await checkSubToken(env, em, "leave", url.searchParams.get("t"))) await leaveSub(env, em);
+        return json({ ok: true });
+      }
+      if (method === "POST" && (path === "/tenders/subscribe" || /^\/order\/ord-[a-z0-9]{10}\/intake$/.test(path))) {
+        if (request.headers.get("X-Requested-With") !== "deskos-site") return json({ ok: false, error: "bad request" }, 400);
+        const body = await readJson(request);
+        if (path === "/tenders/subscribe") {
+          if (body.website) return json({ ok: true, message: "Check your inbox." }); // honeypot
+          if (!(await meterTake(env.DB, `subscribe_ip:${clientIp(request)}`, CAPS.subscribes_ip_day))) return json({ ok: false, error: "Too many requests from your network today. Try again tomorrow." }, 429);
+          const r = await subscribe(env, ctx, body);
+          return json(r, r.ok ? 200 : 400);
+        }
+        const orderId = path.split("/")[2];
+        const order = await orderFromRequest(env, orderId, body.t);
+        if (!order) return json({ ok: false, error: "Open the link from your purchase email." }, 403);
+        if (!(await meterTake(env.DB, `intake:${orderId}`, CAPS.intakes_order_day))) return json({ ok: false, error: "Too many updates today. Reply to the purchase email instead." }, 429);
+        const r = await saveIntake(env, ctx, order, body);
+        return json(r, r.ok ? 200 : 400);
+      }
       if (method === "POST" && (path === "/hook/whop" || path === "/deskos/whop-webhook")) return handleWhop(env, ctx, request, await request.text());
 
       // ---------------- sign-up and lost link (JSON from site.js)
@@ -692,7 +829,7 @@ async function route(request, env, ctx) {
         if (method === "GET" && !dm[2]) {
           if (unit.last_seen.slice(0, 10) !== today()) await env.DB.prepare("UPDATE units SET last_seen = ? WHERE unit_id = ?").bind(nowIso(), unitId).run();
           const key = unit.ai_key_sealed ? await openSecret(env.DESKOS_LICENSE_SECRET, unit.ai_key_sealed) : "";
-          return html(deskPage({ unit: unitView(unit, { hint: maskKey(key) }), signals: await signalsOf(env, unitId), calculators: DESKS[unit.desk].calculators, whop_url: env.WHOP_URL_PRO || "" }));
+          return html(deskPage({ unit: unitView(unit, { hint: maskKey(key) }), signals: await signalsOf(env, unitId), calculators: DESKS[unit.desk].calculators, whop_url: checkoutUrl(env, "pro"), services: deskServices(env) }));
         }
         if (method === "GET" && dm[2] === "export.csv") {
           if (unit.plan !== "pro") return json({ ok: false, error: "CSV export is a Pro feature." }, 402);

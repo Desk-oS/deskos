@@ -1,6 +1,8 @@
 // Server-rendered pages. No inline scripts or handlers (CSP script-src 'self'); page data for the
 // scripts travels in <script type="application/json"> blocks, which browsers never execute.
-import { AI_PROVIDERS, DESKS, PLANS, REGIONS, VERSION } from "./catalog.js";
+import { AI_PROVIDERS, DESKS, FREEBIES, PLANS, PRODUCTS, REGIONS, VERSION } from "./catalog.js";
+import { FREE_PAGES } from "./free.js";
+import { ALL_COUNTRIES, INTAKE, checkoutUrl } from "./shop.js";
 import { guideBlocks, guideTitle } from "./guides.js";
 import { esc } from "./lib.js";
 
@@ -32,13 +34,15 @@ table{width:100%;border-collapse:collapse;background:#fff}th,td{text-align:left;
 .tabs button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
 .calc{margin-bottom:14px}.calc .outs{background:#eef7f1;border-radius:8px;padding:10px;margin-top:10px}.calc .outs div{display:flex;justify-content:space-between;gap:10px}
 .calc .f{font-size:12px;color:var(--mut);font-family:ui-monospace,Menlo,monospace}
-footer{padding:40px 0 24px;color:var(--mut);font-size:13px}footer a{margin-right:14px}
+footer{margin-top:40px;padding-bottom:24px;color:var(--mut);font-size:13px}footer a{margin-right:14px}
 .hide{display:none!important}.score{font-weight:800}.score.hi{color:var(--acc)}.score.lo{color:var(--mut)}
+.feel{font-style:italic;color:var(--pri);margin:6px 0 10px}.before{color:var(--bad)}.after{color:var(--acc)}
+a.card.free{text-decoration:none;color:var(--ink);display:block}a.card.free:hover{border-color:var(--pri)}
 .toast{position:fixed;bottom:18px;right:18px;background:var(--ink);color:#fff;padding:10px 14px;border-radius:8px;max-width:360px;z-index:9}
 `;
 
 export function layout(title, body, opts = {}) {
-  const nav = opts.nav === false ? "" : `<nav><a href="/#desks">Desks</a><a href="/#plans">Plans</a><a href="/guides">Guides</a><a href="/start">Get a free desk</a></nav>`;
+  const nav = opts.nav === false ? "" : `<nav><a href="/tenders">Open tenders</a><a href="/#free">Free tools</a><a href="/#plans">Plans and services</a><a href="/guides">Guides</a><a href="/start">Get a free desk</a></nav>`;
   const scripts = (opts.scripts || []).map((s) => `<script src="${esc(s)}" defer></script>`).join("");
   const data = opts.data ? `<script type="application/json" id="page-data">${JSON.stringify(opts.data).replace(/</g, "\\u003c")}</script>` : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -46,7 +50,7 @@ export function layout(title, body, opts = {}) {
 ${opts.noindex ? '<meta name="robots" content="noindex">' : ""}<link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>${CSS}</style></head>
 <body><header class="top"><div class="wrap"><a class="brand" href="/"><img src="/favicon.svg" alt="">DeskOS</a>${nav}</div></header>
 <main class="wrap">${body}</main>
-<footer class="wrap"><a href="/">Home</a><a href="/guides">Guides</a><a href="/terms">Terms and privacy</a><a href="/lost">Lost your desk link?</a><a href="https://jacarandalabs.pages.dev/">A Jacaranda Labs venture</a><span>DeskOS ${VERSION}</span></footer>
+<footer class="wrap"><a href="/">Home</a><a href="/tenders">Open tenders</a><a href="/guides">Guides</a><a href="/terms">Terms and privacy</a><a href="/lost">Lost your desk link?</a><a href="https://jacarandalabs.pages.dev/">A Jacaranda Labs venture</a><span>DeskOS ${VERSION}</span></footer>
 ${data}${scripts}</body></html>`;
 }
 
@@ -57,23 +61,45 @@ function deskOptions(selected) {
   return Object.values(DESKS).map((d) => `<option value="${d.id}"${d.id === selected ? " selected" : ""}>${esc(d.name)}</option>`).join("");
 }
 
+const PAINS = [
+  { desk: "tender_esg", who: "Tender and donor ESG firms", before: "You find the notice four days before it closes. The weekend goes, the team is tired, and the proposal shows it.", after: "The notice is on your desk the morning it is published, and ten minutes with the scorecard tells you whether it deserves your best people." },
+  { desk: "customs_ip", who: "Clearing agents, forwarders and IP practices", before: "The quote was right. Then the container sat two days longer, the duty came out different, and the margin was gone.", after: "Landed cost and demurrage worked out in the right order, with the formula on screen, before the quote leaves." },
+  { desk: "dmc_b2b", who: "DMCs and safari operators", before: "Full vehicles, happy guests, and somehow no profit once commission, park fees and the exchange rate took their share.", after: "Margin grossed up for commission, fees and a currency buffer counted, priced for 2, 4 and 6 travellers." },
+];
+
+export function productCard(env, p, opts = {}) {
+  const url = checkoutUrl(env, p.id);
+  const sameEmail = p.id === "pro" || p.id === "bid_desk";
+  const buy = url
+    ? `<p><a class="btn small" href="${esc(url)}" rel="noopener" target="_blank">${p.kind === "plan" ? "Upgrade on Whop" : "Buy on Whop"} ↗</a></p>${sameEmail ? `<p class="small muted">Use the same email as your desk so it switches on by itself.</p>` : ""}`
+    : `<p class="small muted">Checkout opens soon. Write to us or reply to any DeskOS email and we will hold your place.</p>`;
+  return `<div class="card"><h3>${esc(p.name)} <span class="pill">${esc(p.price)}</span></h3><p class="feel">${esc(p.feeling)}</p>
+<p class="small"><b>For:</b> ${esc(p.who)}</p><ul class="small">${p.gets.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>
+<p class="small"><b>When:</b> ${esc(p.when)}</p><p class="small"><b>Our promise:</b> ${esc(p.promise)}</p>${opts.nobuy ? "" : buy}</div>`;
+}
+
 export function landingPage(env) {
+  const pains = PAINS.map((x) => `<div class="card"><h3>${esc(x.who)}</h3><p class="before">${esc(x.before)}</p><p class="after"><b>With DeskOS:</b> ${esc(x.after)}</p>
+<p><a class="btn small" href="/start?desk=${x.desk}">Get this desk free</a> <a class="btn small alt" href="/sample/${x.desk}">See a sample</a></p></div>`).join("");
+  const free = FREEBIES.map((f) => `<a class="card free" href="${esc(f.path)}"><h3>${esc(f.title)}</h3><p class="small muted">${esc(f.what)}</p></a>`).join("");
   const desks = Object.values(DESKS).map((d) => `<div class="card"><h3>${esc(d.name)}</h3><p class="muted small">For ${esc(d.audience)}.</p>
 <p><span class="pill ${d.feed ? "ok" : "no"}">${d.feed ? "Daily World Bank feed" : "No automatic feed yet"}</span></p>
-<p class="small">Calculators include ${esc(d.examples.join(", "))}.</p><p class="small muted">${esc(d.feed_note)}</p>
-<p><a class="btn small" href="/start?desk=${d.id}">Get this desk free</a> <a class="btn small alt" href="/sample/${d.id}">See a sample</a></p></div>`).join("");
-  const plans = Object.values(PLANS).map((p) => `<div class="card"><h3>${esc(p.name)} <span class="pill">${esc(p.price)}</span></h3><ul>${p.features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-${p.id === "pro" ? (env.WHOP_URL_PRO ? `<p class="small muted">Buy Pro from inside your desk (Plan tab) so it upgrades automatically.</p>` : `<p class="small muted">Pro checkout is not open yet. Free desks work fully in the meantime.</p>`) : `<p><a class="btn small" href="/start">Get a free desk</a></p>`}</div>`).join("");
-  return layout("DeskOS: free working desks for customs, safari and tender firms", `
-<section class="hero"><h1>Working desks for customs, safari and tender firms</h1>
-<p class="lead">Ten calculators for your trade in the browser and in Excel, a signals list, and AI scoring that runs on your own free key. The tender desk also gets open World Bank procurement notices every day. Free, no card.</p>
-<p><a class="btn" href="/start">Get a free desk</a> <a class="btn alt" href="/sample/tender_esg">See a sample desk</a></p></section>
+<p class="small">Calculators include ${esc(d.examples.join(", "))}.</p><p class="small muted">${esc(d.feed_note)}</p></div>`).join("");
+  const freePlan = `<div class="card"><h3>${esc(PLANS.free.name)} <span class="pill">$0</span></h3><p class="feel">Start here. Most firms should.</p><ul class="small">${PLANS.free.features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul><p><a class="btn small" href="/start">Get a free desk</a></p></div>`;
+  const plans = freePlan + Object.values(PRODUCTS).map((p) => productCard(env, p)).join("");
+  return layout("DeskOS: never find a tender the week it closes again", `
+<section class="hero"><h1>The tender you never saw is the one somebody else won.</h1>
+<p class="lead">DeskOS puts every open World Bank notice for your country on one calm desk each morning, beside the ten calculators your trade otherwise does by hand at midnight. For tender firms, clearing agents and safari operators. Free, no card.</p>
+<p><a class="btn" href="/start">Get your free desk</a> <a class="btn alt" href="/tenders">See open tenders in your country</a></p></section>
+<h2>Sound familiar?</h2><div class="grid">${pains}</div>
+<h2 id="free">Free for anyone, no sign-up</h2><p class="muted">Take what helps. If DeskOS earns a place in your week, you will come back for the rest.</p><div class="grid">${free}</div>
 <h2 id="desks">Three desks</h2><div class="grid">${desks}</div>
-<h2 id="plans">Plans</h2><div class="grid">${plans}</div>
+<h2 id="plans">When you want more than a tool</h2><p class="muted">Pro is self-serve. Bid Desk, the memo and the setup call are done by a person, inside the time we state.</p><div class="grid">${plans}</div>
 <h2>What is real here</h2><div class="card small">
 <p><b>Calculators:</b> real formulas, shown next to each result. They are estimates; check your own rates and rules.</p>
 <p><b>Feeds:</b> only the tender desk has one, from the World Bank's public procurement notices. The customs and safari desks have no automatic feed yet; you log your own items.</p>
-<p><b>AI:</b> DeskOS has no model of its own. Scoring only happens if you add your own Gemini, Groq or OpenRouter key, and it uses that key.</p></div>`, { description: "Free web desks with working calculators for customs and freight, safari and DMC, and tender and donor ESG firms. Daily World Bank notices for tender firms." });
+<p><b>AI:</b> DeskOS has no model of its own. Scoring only happens if you add your own Gemini, Groq or OpenRouter key, and it uses that key.</p>
+<p><b>People:</b> DeskOS is made by Courage Garikai at Jacaranda Labs in Harare. Every reply to a DeskOS email is read and answered by a person.</p></div>`, { description: "Every open World Bank tender for your country each morning, plus 30 working calculators for tender, customs and safari firms. Free desk, free Monday tender email, done-for-you bid / no-bid memos." });
 }
 
 export function startPage(env, q = {}) {
@@ -143,9 +169,11 @@ export function guidePage(deskId, env) {
 export function termsPage(env) {
   const contact = env.SUPPORT_EMAIL ? `<a href="mailto:${esc(env.SUPPORT_EMAIL)}">${esc(env.SUPPORT_EMAIL)}</a>` : "a reply to any DeskOS email";
   return layout("Terms and privacy · DeskOS", `<section class="hero"><h1>Terms and privacy</h1></section><div class="card">
-<h3>What DeskOS is</h3><p>A web desk with calculators, a signals list and optional AI scoring using your own key. Free desks cost nothing. Pro is a monthly subscription sold through Whop.</p>
+<h3>What DeskOS is</h3><p>A web desk with calculators, a signals list and optional AI scoring using your own key. Free desks cost nothing. Pro is a monthly subscription sold through Whop. Bid Desk, the Bid / No-Bid Memo and Desk Setup are services delivered by a person within the times stated on the home page; the Tender Readiness Pack is a set of files delivered at once.</p>
+<h3>Services</h3><p>Memos and shortlists are written opinions to help you decide. They are not legal, procurement or financial advice, and the decision to bid stays yours. Each service states its promise (for example, a refund if a memo is late); we keep it.</p>
 <h3>What it is not</h3><p>The calculators give estimates and are not legal, tax, customs or financial advice. Feed items come from the World Bank's public notices; check the original notice before acting. AI scores come from the model you choose and can be wrong.</p>
 <h3>Payments</h3><p>Payments, renewals, cancellations and refunds go through Whop. If something is wrong, contact us first and we will sort it out.</p>
+<h3>The Monday tender email</h3><p>Sent only after you confirm by clicking the link we email you. One email a week at most, only when your country has open notices, each with a one-click way to leave.</p>
 <h3>Your data</h3><p>We store your firm name, email, country, the signals in your desk, your assets and keywords, and your AI key if you add one (encrypted). We use your email for your desk link and desk emails. We do not sell data. Ask for deletion and we delete your desk and everything in it.</p>
 <h3>Outreach</h3><p>DeskOS sends at most one introduction email to businesses listed publicly on OpenStreetMap, with a one-click unsubscribe. Unsubscribed addresses are never emailed again.</p>
 <h3>Contact</h3><p>${contact}${env.POSTAL_ADDRESS ? ` · ${esc(env.POSTAL_ADDRESS)}` : ""}</p></div>`);
@@ -162,7 +190,81 @@ export function adminLoginPage(msg = "") {
 }
 
 export function adminShell() {
-  return layout("DeskOS console", `<div class="tabs" id="tabs" style="margin-top:20px"><button data-tab="overview" class="on">Overview</button><button data-tab="desks">Desks</button><button data-tab="leads">Leads</button><button data-tab="mail">Mail</button><button data-tab="posting">Posting</button><button data-tab="setup">Setup</button>
+  return layout("DeskOS console", `<div class="tabs" id="tabs" style="margin-top:20px"><button data-tab="overview" class="on">Overview</button><button data-tab="desks">Desks</button><button data-tab="orders">Orders</button><button data-tab="leads">Leads</button><button data-tab="mail">Mail</button><button data-tab="posting">Posting</button><button data-tab="setup">Setup</button>
 <form method="post" action="/admin/logout" style="margin-left:auto"><button class="btn small alt" type="submit">Log out</button></form></div>
 <div id="pane"></div>`, { scripts: ["/static/console.js"], noindex: true, nav: false });
+}
+
+// ---------------------------------------------------------------- free cheat sheets
+export function freePage(slug) {
+  const f = FREE_PAGES[slug];
+  let body = "", inList = false;
+  for (const b of f.blocks) {
+    if (b.li && !inList) { body += "<ul>"; inList = true; }
+    if (!b.li && inList) { body += "</ul>"; inList = false; }
+    body += b.h ? `<h2>${esc(b.h)}</h2>` : b.li ? `<li>${esc(b.li)}</li>` : `<p class="small muted">${esc(b.p)}</p>`;
+  }
+  if (inList) body += "</ul>";
+  return layout(`${f.title} · DeskOS`, `<section class="hero"><h1>${esc(f.title)}</h1><p class="lead">${esc(f.lead)}</p>
+<p><a class="btn small alt" href="/free/${slug}.pdf">Download as PDF</a> <a class="btn small" href="/start?desk=${f.desk}">Get the free desk with the calculators</a></p></section><div class="card">${body}</div>
+<h2>More free tools</h2><div class="grid">${FREEBIES.filter((x) => x.path !== `/free/${slug}`).slice(0, 3).map((x) => `<a class="card free" href="${esc(x.path)}"><h3>${esc(x.title)}</h3><p class="small muted">${esc(x.what)}</p></a>`).join("")}</div>`,
+  { description: `${f.title}: ${f.lead}`.slice(0, 300) });
+}
+
+// ---------------------------------------------------------------- open tenders (public, SEO) and the Monday email
+function countrySelect(id, selected) {
+  return `<select id="${id}" name="country_code" required><option value="">Choose your country</option>${Object.values(REGIONS).map((r) => `<optgroup label="${esc(r.label)}">${Object.entries(r.countries).map(([cc, n]) => `<option value="${cc}"${cc === selected ? " selected" : ""}>${esc(n)}</option>`).join("")}</optgroup>`).join("")}</select>`;
+}
+export function subscribeForm(cc = "") {
+  return `<form class="card" data-post="/tenders/subscribe" id="weekly" style="max-width:640px">
+<h3>The Monday tender email</h3><p class="small muted">One short email a week with the open World Bank tenders in your country. You confirm once; every email has a one-click way out. Weeks with nothing open send nothing.</p>
+<div class="row"><div><label for="w-email">Email</label><input id="w-email" name="email" type="email" maxlength="160" required></div>
+<div><label for="w-cc">Country</label>${countrySelect("w-cc", cc)}</div></div>
+<label for="w-kw">Only notices mentioning (optional)</label><input id="w-kw" name="keywords" maxlength="300" placeholder="for example: water, ESIA, supervision">
+<div class="hide"><label for="w-web">Leave empty</label><input id="w-web" name="website" tabindex="-1" autocomplete="off"></div>
+<button class="btn" type="submit" style="margin-top:12px">Send me the Monday email</button><div data-msg style="margin-top:12px"></div></form>`;
+}
+export function tendersIndex() {
+  const groups = Object.values(REGIONS).map((r) => `<div class="card"><h3>${esc(r.label)}</h3><p class="small">${Object.entries(r.countries).map(([cc, n]) => `<a href="/tenders/${cc.toLowerCase()}">${esc(n)}</a>`).join(" · ")}</p></div>`).join("");
+  return layout("Open World Bank tenders by country (updated daily) · DeskOS", `<section class="hero"><h1>Open World Bank tenders, by country</h1>
+<p class="lead">Every open World Bank procurement notice for 65 countries, refreshed daily from the World Bank's public notices. No sign-up, no card. Pick your country.</p></section>
+<div class="grid">${groups}</div><h2>Rather have them come to you?</h2>${subscribeForm()}`,
+  { scripts: ["/static/site.js"], description: "Open World Bank procurement notices for 65 countries in Africa, Latin America, Asia, Europe, the Middle East and the Caribbean, updated daily. Free Monday email per country." });
+}
+export function tendersCountry(cc, notices) {
+  const name = ALL_COUNTRIES.find((c) => c[0] === cc)[1];
+  const rows = notices.map((n) => `<tr><td><a href="${esc(n.url)}" rel="noopener" target="_blank">${esc(n.title)}</a><div class="small muted">${esc(n.org)}</div></td><td class="small">${esc([n.kind, n.method].filter(Boolean).join(" · "))}</td><td class="small">${esc(n.deadline || "see notice")}</td></tr>`).join("");
+  const list = notices.length
+    ? `<table><thead><tr><th>Notice</th><th>Type</th><th>Deadline</th></tr></thead><tbody>${rows}</tbody></table>`
+    : `<div class="note">No open World Bank notices for ${esc(name)} today. They come in waves; the Monday email tells you when the next one opens.</div>`;
+  return layout(`Open World Bank tenders in ${name} (updated daily) · DeskOS`, `<section class="hero"><h1>Open World Bank tenders in ${esc(name)}</h1>
+<p class="lead">${notices.length ? `${notices.length} open now, soonest deadline first.` : "Nothing open today."} Updated daily from the World Bank's public procurement notices; contract awards and closed notices are left out. Always read the original notice before acting.</p>
+<p><a class="btn" href="/start?desk=tender_esg&country=${cc}">Track these in a free desk</a> <a class="btn alt" href="/files/DeskOS-bid-no-bid-scorecard.xlsx">Free bid / no-bid scorecard</a></p></section>
+<div class="card">${list}</div><h2>Get ${esc(name)}'s open tenders every Monday</h2>${subscribeForm(cc)}
+<p class="small"><a href="/tenders">All countries</a></p>`,
+  { scripts: ["/static/site.js"], description: `Open World Bank procurement notices in ${name}, updated daily, soonest deadline first. Free Monday email with ${name}'s open tenders.` });
+}
+
+// ---------------------------------------------------------------- order page (private link from the purchase email)
+export function orderPage(order, token, deliverables, packNames) {
+  const p = PRODUCTS[order.product];
+  const closed = ["refunded", "cancelled"].includes(order.status);
+  let intake = "";
+  if (p.intake && !closed) {
+    const saved = (() => { try { return JSON.parse(order.intake || "{}"); } catch { return {}; } })();
+    intake = `<form class="card" data-post="/order/${esc(order.order_id)}/intake" style="max-width:720px"><h3>${order.intake ? "Your intake (you can update it)" : "One short form and we start"}</h3>
+<input type="hidden" name="t" value="${esc(token)}">
+${INTAKE[p.intake].map((f) => `<label for="i-${f.k}">${esc(f.label)}${f.req ? " *" : ""}</label>${f.area ? `<textarea id="i-${f.k}" name="${f.k}" maxlength="2000" placeholder="${esc(f.hint || "")}">${esc(saved[f.k] || "")}</textarea>` : `<input id="i-${f.k}" name="${f.k}" maxlength="300" value="${esc(saved[f.k] || "")}" placeholder="${esc(f.hint || "")}">`}`).join("")}
+<button class="btn" type="submit" style="margin-top:12px">${order.intake ? "Update" : "Send"}</button><div data-msg style="margin-top:12px"></div></form>`;
+  }
+  const files = p.kind === "download" && !closed
+    ? `<div class="card"><h3>Your files</h3><ul>${packNames.map((n) => `<li><a href="/order/${esc(order.order_id)}/file/${encodeURIComponent(n)}?t=${esc(token)}">${esc(n)}</a></li>`).join("")}</ul><p class="small muted">Keep this page's link: it is yours. Start with the compliance matrix the day you open a tender.</p></div>`
+    : "";
+  const del = deliverables.length
+    ? `<h2>Delivered to you</h2>${deliverables.map((d) => `<div class="card" style="margin-bottom:12px"><h3>${esc(d.title)}</h3><p class="small muted">${esc(d.created_at.slice(0, 10))}</p><div style="white-space:pre-wrap">${esc(d.body)}</div></div>`).join("")}`
+    : "";
+  const status = { paid: "Paid: waiting for your intake form", intake: "Intake received: we are on it", active: "Running", delivered: "Delivered", refunded: "Refunded", cancelled: "Ended" }[order.status] || order.status;
+  return layout(`${p.name} · your order`, `<section class="hero"><h1>${esc(p.name)}</h1><p class="lead">${esc(p.feeling)}</p>
+<p><span class="pill ${closed ? "no" : "ok"}">${esc(status)}</span> <span class="small muted">Order ${esc(order.order_id)} · ${esc(order.email)}</span></p>
+<p class="small"><b>When:</b> ${esc(p.when)}<br><b>Our promise:</b> ${esc(p.promise)}</p></section>${files}${intake}${del}`, { scripts: ["/static/site.js"], noindex: true });
 }

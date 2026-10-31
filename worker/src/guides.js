@@ -1,5 +1,5 @@
 // Customer guide content, one per desk. Rendered as HTML (/guides/<desk>) and PDF (/guides/<desk>.pdf).
-import { AI_PROVIDERS, DESKS, PLANS, SIGNAL_LIMIT } from "./catalog.js";
+import { AI_PROVIDERS, DESKS, PLANS, PRODUCTS, SIGNAL_LIMIT } from "./catalog.js";
 
 export function guideTitle(deskId) {
   return `DeskOS guide: ${DESKS[deskId].name}`;
@@ -37,8 +37,9 @@ export function guideBlocks(deskId, env = {}) {
   b.push({ li: "Paste the key in the AI key tab and press Save, then Test. Your key is stored encrypted and is only used for your own desk. Press Remove at any time to delete it." });
   b.push({ li: "Scores come from the model and can be wrong. Read the notice before acting." });
 
-  b.push({ h: "5. Plans" });
+  b.push({ h: "5. Plans and services" });
   for (const p of Object.values(PLANS)) b.push({ li: `${p.name} (${p.price}): ${p.features.join("; ")}.` });
+  for (const p of Object.values(PRODUCTS).filter((x) => x.id !== "pro")) b.push({ li: `${p.name} (${p.price}): ${p.gets.join("; ")}. When: ${p.when}` });
   b.push({ p: "Pro is bought on Whop. Use the same email address as your desk so it upgrades automatically; DeskOS also emails you a licence key you can paste in the Plan tab. If Pro checkout is not open yet, the Plan tab says so." });
 
   b.push({ h: "6. Your data" });

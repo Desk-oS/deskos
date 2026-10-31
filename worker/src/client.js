@@ -28,6 +28,23 @@ export function siteApp() {
       }).catch(function () { btn.disabled = false; msg("start-msg", "Network error. Try again.", false); });
     });
   }
+  // generic JSON forms: <form data-post="/url"> with a [data-msg] box inside
+  Array.prototype.forEach.call(document.querySelectorAll("form[data-post]"), function (g) {
+    g.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var btn = g.querySelector("button[type=submit]");
+      var box = g.querySelector("[data-msg]");
+      var show = function (text, ok) { if (box) { box.className = ok ? "ok-box" : "err-box"; box.textContent = text; } };
+      btn.disabled = true;
+      var body = {};
+      new FormData(g).forEach(function (v, k) { body[k] = String(v); });
+      post(g.getAttribute("data-post"), body).then(function (j) {
+        btn.disabled = false;
+        show(j.ok ? j.message : (j.error || "Something went wrong."), j.ok);
+        if (j.ok && g.id === "weekly") g.reset();
+      }).catch(function () { btn.disabled = false; show("Network error. Try again.", false); });
+    });
+  });
   var l = document.getElementById("lost-form");
   if (l) {
     l.addEventListener("submit", function (e) {
@@ -211,6 +228,16 @@ export function deskApp(CALC) {
       if (D.whop_url) box.appendChild(el("p", {}, [el("a", { class: "btn", href: D.whop_url, target: "_blank", rel: "noopener", text: "Upgrade on Whop ↗" }), el("div", { class: "small muted", text: "Use the same email as this desk (" + D.unit.email + ") so it upgrades automatically." })]));
       else box.appendChild(el("p", { class: "note small", text: "Pro checkout is not open yet. Your free desk keeps working in the meantime." }));
     }
+    if (D.services && D.services.length) {
+      box.appendChild(el("h3", { text: "When you want a person on it", style: "margin-top:22px" }));
+      D.services.forEach(function (s) {
+        box.appendChild(el("div", { class: "card", style: "margin:8px 0" }, [
+          el("b", { text: s.name + " · " + s.price }), el("div", { class: "small muted", text: s.feeling }),
+          s.url ? el("a", { class: "btn small", style: "margin-top:6px", href: s.url, target: "_blank", rel: "noopener", text: "Buy on Whop ↗" }) : el("div", { class: "small muted", text: "Checkout opens soon." }),
+        ]));
+      });
+      box.appendChild(el("p", { class: "small muted", text: "Buy with the same email as this desk (" + D.unit.email + ") and everything links up by itself." }));
+    }
     var lic = el("input", { id: "lic", maxlength: "300", placeholder: "DK1.…" });
     box.appendChild(el("label", { for: "lic", text: "Have a licence key? Paste it here" })); box.appendChild(lic);
     box.appendChild(el("button", { class: "btn alt", style: "margin-top:8px", text: "Apply key", on: { click: function () { api("licence", { key: lic.value }).then(function () { location.reload(); }).catch(fail); } } }));
@@ -319,6 +346,37 @@ export function consoleApp() {
         pane.appendChild(card("Leads", [rows.length ? table(["Business", "Contact", "Where", "Status", ""], rows) : el("p", { class: "muted", text: "None." })]));
         pane.appendChild(card("Add a lead by hand", [].concat(input("m-name", "Business name", {}), input("m-email", "Email", { type: "email" }), input("m-web", "Website", {}), select("m-desk", "Desk", META.desks, "tender_esg"), select("m-cc", "Country", META.countries, "KE"),
           [el("button", { class: "btn small", style: "margin-top:10px", text: "Add", on: { click: function () { api("leads/add", { name: v("m-name"), email: v("m-email"), website: v("m-web"), desk: v("m-desk"), country_code: v("m-cc") }).then(function () { toast("Added"); views.leads(status); }).catch(fail); } } })])));
+      });
+    },
+    orders: function () {
+      return api("orders").then(function (j) {
+        clear(pane);
+        var subs = j.subscribers || {};
+        pane.appendChild(card("Monday tender email", [el("p", { text: "Active " + (subs.active || 0) + " · waiting for confirmation " + (subs.pending || 0) + " · left " + (subs.left || 0) })]));
+        var rows = (j.orders || []).map(function (o) {
+          var intake = {};
+          try { intake = JSON.parse(o.intake || "{}"); } catch (e) { intake = {}; }
+          var details = el("div", { class: "small hide", style: "white-space:pre-wrap;margin-top:6px" }, [Object.keys(intake).map(function (k) { return k + ": " + intake[k]; }).join("\n") || "No intake yet."]);
+          var form = el("div", { class: "hide", style: "margin-top:8px" }, [
+            el("input", { id: "t-" + o.order_id, placeholder: "Title, e.g. Bid / no-bid memo: Nairobi water supervision" }),
+            el("textarea", { id: "b-" + o.order_id, placeholder: "The memo, shortlist or call summary. It is emailed to the client and kept on their order page." }),
+            el("button", { class: "btn small", text: "Deliver and email", on: { click: function () { api("orders/deliver", { order_id: o.order_id, title: v("t-" + o.order_id), body: v("b-" + o.order_id) }).then(function (r) { toast(r.emailed ? "Delivered and emailed" : "Delivered (no mail lane: send the order link yourself)"); views.orders(); }).catch(fail); } } }),
+          ]);
+          return el("tr", {}, [
+            el("td", {}, [el("b", { text: o.name }), el("div", { class: "small muted", text: o.order_id + " · " + o.created_at.slice(0, 10) }), details, form]),
+            el("td", { class: "small", text: o.email }),
+            el("td", { class: "small", text: o.status + (o.delivered ? " · " + o.delivered + " delivered" : "") }),
+            el("td", { class: "small", text: o.when }),
+            el("td", {}, [
+              el("button", { class: "btn small alt", style: "margin:2px", text: "Intake", on: { click: function () { details.classList.toggle("hide"); } } }),
+              o.product !== "pack" ? el("button", { class: "btn small", style: "margin:2px", text: "Deliver", on: { click: function () { form.classList.toggle("hide"); } } }) : null,
+              el("button", { class: "btn small alt", style: "margin:2px", text: "Link", on: { click: function () { prompt("Client's private order link:", o.link); } } }),
+              el("button", { class: "btn small alt", style: "margin:2px", text: "Resend email", on: { click: function () { api("orders/resend", { order_id: o.order_id }).then(function (r) { toast(r.emailed ? "Sent" : "No mail lane"); }).catch(fail); } } }),
+              el("button", { class: "btn small danger", style: "margin:2px", text: "Mark refunded", on: { click: function () { if (confirm("Mark this order refunded? (Refund the money in Whop too.)")) api("orders/status", { order_id: o.order_id, status: "refunded" }).then(views.orders).catch(fail); } } }),
+            ]),
+          ]);
+        });
+        pane.appendChild(card("Orders (" + (j.orders || []).length + ")", [rows.length ? table(["Order", "Client", "Status", "Promise", ""], rows) : el("p", { class: "muted", text: "No orders yet. They appear here the moment Whop confirms a payment." })]));
       });
     },
     mail: function () {

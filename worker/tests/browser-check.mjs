@@ -5,7 +5,7 @@ import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
-import { armMail, makeEnv, mockFetch, wbPayload } from "./helpers.mjs";
+import { armMail, makeEnv, mimeText, mockFetch, signWhop, wbPayload } from "./helpers.mjs";
 
 const bundle = path.resolve(process.argv[2] || ".bundle/index.js");
 const mod = await import(pathToFileURL(bundle).href);
@@ -102,6 +102,39 @@ try {
   await page.waitForFunction(() => document.getElementById("signals").textContent.includes("Matches water ESIA work"), null, { timeout: 5000 });
   check(true, "scores from the provider shown");
   await shot("2-desk-signals");
+  await page.click("button[data-tab=plan]");
+  check((await page.textContent("#plan")).includes("Bid / No-Bid Memo"), "desk plan tab lists the services");
+
+  // public tender page + the Monday email form (real browser submit)
+  await page.goto(B + "/tenders/ke");
+  check((await page.textContent("body")).includes("Open World Bank tenders in Kenya"), "Kenya tender page renders");
+  await page.fill("#w-email", "monday@test.example");
+  await page.click("#weekly button[type=submit]");
+  await page.waitForFunction(() => document.querySelector("#weekly [data-msg]").textContent.trim().length > 0, null, { timeout: 5000 });
+  check(/confirm/i.test(await page.textContent("#weekly [data-msg]")), "Monday email asks for confirmation: " + (await page.textContent("#weekly [data-msg]")).trim().slice(0, 60));
+  await shot("2b-tenders-ke");
+
+  // a paid memo order: intake from the emailed link, in a real browser
+  {
+    env.WHOP_WEBHOOK_SECRET = "browser-hook-secret";
+    const raw = JSON.stringify({ type: "payment.succeeded", data: { id: "pay_b", product: { metadata: { deskos_product: "memo" } }, user: { email: "memo@test.example" } } });
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = await signWhop(env.WHOP_WEBHOOK_SECRET, "wh1", ts, raw);
+    const hr = await worker.fetch(new Request(B + "/hook/whop", { method: "POST", headers: { "webhook-id": "wh1", "webhook-timestamp": ts, "webhook-signature": sig }, body: raw }), env, { waitUntil() {} });
+    check(hr.status === 200, "memo payment accepted");
+    const om = sent.filter((s) => s.to === "memo@test.example").pop();
+    const otext = om ? mimeText(om.mime) : "";
+    const olink = (otext.match(/https?:\/\/\S+\/order\/ord-\S+/) || [""])[0];
+    check(!!olink, "order email carries the private order link");
+    await page.goto(olink);
+    await page.fill("#i-firm", "Browser Test Engineering");
+    await page.fill("#i-tender", "https://projects.worldbank.org/en/projects-operations/procurement-detail/OP001");
+    await page.fill("#i-firm_profile", "Twelve years of ESIA work, four similar contracts.");
+    await page.click("form[data-post] button[type=submit]");
+    await page.waitForFunction(() => document.querySelector("form[data-post] [data-msg]").textContent.trim().length > 0, null, { timeout: 5000 });
+    check(/received|thank/i.test(await page.textContent("form[data-post] [data-msg]")), "intake form submits: " + (await page.textContent("form[data-post] [data-msg]")).trim().slice(0, 60));
+    await shot("2c-order");
+  }
 
   // sample desk: read-only
   await page.goto(B + "/sample/dmc_b2b");
@@ -120,7 +153,7 @@ try {
   await page.waitForFunction(() => document.getElementById("pane").textContent.includes("Browser Test Engineering"), null, { timeout: 5000 });
   check(true, "console lists the new desk");
   await shot("3-console-desks");
-  for (const t of ["leads", "mail", "posting", "setup"]) {
+  for (const t of ["leads", "orders", "mail", "posting", "setup"]) {
     await page.click(`button[data-tab=${t}]`);
     await page.waitForTimeout(300);
     check((await page.textContent("#pane")).trim().length > 20, `console ${t} tab renders`);

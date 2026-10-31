@@ -107,3 +107,39 @@ INSERT OR IGNORE INTO rails (rail, label) VALUES
   ('linkedin', 'LinkedIn page'), ('x', 'X'), ('facebook', 'Facebook page'), ('instagram', 'Instagram'),
   ('threads', 'Threads'), ('bsky', 'Bluesky'), ('mastodon', 'Mastodon'), ('youtube', 'YouTube'),
   ('tiktok', 'TikTok'), ('pinterest', 'Pinterest'), ('devto', 'DEV Community'), ('gbp', 'Google Business Profile');
+
+-- shop (src/shop.js): paid orders for services and the pack, their deliverables, and Monday-email subscribers
+CREATE TABLE IF NOT EXISTS orders (
+  order_id TEXT PRIMARY KEY,
+  product TEXT NOT NULL,
+  email TEXT NOT NULL,
+  unit_id TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'paid',
+  intake TEXT NOT NULL DEFAULT '',
+  whop_ref TEXT,
+  paid_until TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  delivered_at TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_ref ON orders(whop_ref);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_orders_email ON orders(email, product);
+CREATE TABLE IF NOT EXISTS deliverables (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_deliverables_order ON deliverables(order_id, id);
+CREATE TABLE IF NOT EXISTS subscribers (
+  email TEXT PRIMARY KEY,
+  country_code TEXT NOT NULL,
+  keywords TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  last_sent TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  confirmed_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_subscribers_due ON subscribers(status, last_sent);

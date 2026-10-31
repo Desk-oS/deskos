@@ -1,7 +1,7 @@
 // DeskOS catalog: regions, desks and plans. Everything here describes what the code actually does.
 import CALCS from "./calculators.json" with { type: "json" };
 
-export const VERSION = "1.0.0";
+export const VERSION = "1.1.0";
 
 export const REGIONS = {
   LATAM: { label: "Latin America", countries: { CO: "Colombia", CL: "Chile", MX: "Mexico", PE: "Peru", BR: "Brazil", CR: "Costa Rica", PA: "Panama", UY: "Uruguay", EC: "Ecuador", AR: "Argentina" } },
@@ -78,6 +78,88 @@ export const PLANS = {
     ],
   },
 };
+
+// Everything DeskOS sells. Checkout is Whop: WHOP_URL_<ENV> is the checkout link, WHOP_PLAN_<ENV> the plan id(s).
+// kind: plan = self-serve subscription; service = a person delivers it; download = files at once.
+// Services are delivered by the DeskOS owner, by hand, inside the stated time. Nothing here is automatic advice.
+export const PRODUCTS = {
+  pro: {
+    id: "pro", env: "PRO", kind: "plan", billing: "renewal", usd: 49, price: "$49 a month", name: "DeskOS Pro",
+    feeling: "Stop opening ten tabs every morning. The notices that match your work come to you.",
+    who: "Firms that already use the free desk and want the whole region, keyword filters and a daily email.",
+    gets: PLANS.pro.features,
+    when: "At once: your desk upgrades the moment Whop confirms payment.",
+    promise: "Cancel in Whop at any time; you drop back to the free desk at the end of the month you paid for.",
+  },
+  bid_desk: {
+    id: "bid_desk", env: "BID_DESK", kind: "service", billing: "renewal", usd: 190, price: "$190 a month", name: "Bid Desk",
+    feeling: "Walk into Monday knowing which tenders deserve your team's weekend, and which ones to let go without regret.",
+    who: "Engineering, environmental and social, and donor advisory firms that bid on public and donor-funded work.",
+    gets: [
+      "DeskOS Pro included for as long as Bid Desk runs",
+      "A person watches the open notices for your countries and sectors every week",
+      "A short written shortlist every Monday: what is open, why it fits or does not",
+      "Up to 4 written bid / no-bid memos a month on the tenders you choose",
+      "A setup call in the first week (the Desk Setup service, included)",
+    ],
+    when: "Intake form at once; first shortlist the Monday after your intake; each memo within 3 working days of your request.",
+    promise: "If the first month's shortlist is not useful to you, say so before the second payment and we refund the first month.",
+    intake: "bid",
+  },
+  memo: {
+    id: "memo", env: "MEMO", kind: "service", billing: "one_time", usd: 49, price: "$49 once", name: "Bid / No-Bid Memo",
+    feeling: "One tender, one clear answer. Decide before the deadline decides for you.",
+    who: "Any firm looking at one tender and unsure whether it is worth the effort.",
+    gets: [
+      "A written memo (1 to 2 pages) on one tender you send us: World Bank or any public tender with documents",
+      "What the client really asks for, in plain words",
+      "Eligibility and qualification check against what you tell us about your firm",
+      "How proposals will be scored, the effort it will take, the risks, and a clear bid / no-bid with reasons",
+    ],
+    when: "Within 3 working days of a complete intake form.",
+    promise: "If the memo arrives late, you get your money back and keep the memo.",
+    intake: "memo",
+  },
+  setup: {
+    id: "setup", env: "SETUP", kind: "service", billing: "one_time", usd: 75, price: "$75 once", name: "Desk Setup",
+    feeling: "Forty-five minutes, and your desk works the way your firm works.",
+    who: "Firms that want DeskOS running properly from day one without reading a guide.",
+    gets: [
+      "A 45-minute video or WhatsApp call at a time you choose",
+      "Your desk, keywords, assets and AI key set up with you",
+      "The calculators and Excel workbook walked through with your own numbers",
+      "A written summary of what we set and what to do next",
+    ],
+    when: "Call within 5 working days of your intake form.",
+    promise: "If the call does not happen within 5 working days for reasons on our side, you get your money back.",
+    intake: "setup",
+  },
+  pack: {
+    id: "pack", env: "PACK", kind: "download", billing: "one_time", usd: 15, price: "$15 once", name: "Tender Readiness Pack",
+    feeling: "The four documents that stop the 2 a.m. scramble before a submission.",
+    who: "Anyone preparing a proposal for a public or donor-funded tender.",
+    gets: [
+      "Compliance matrix workbook: every requirement, owner and status in one place",
+      "Submission planner: works backwards from your deadline, with a clarifications log",
+      "Key expert CV template with an adequacy-for-the-assignment table",
+      "Technical proposal skeleton with prompts for every section",
+    ],
+    when: "Download links by email the moment Whop confirms payment.",
+    promise: "If a file does not open, reply and we send it again or refund you.",
+  },
+};
+export const PRODUCT_IDS = Object.keys(PRODUCTS);
+
+// Free things anyone can take, no card: the flowers.
+export const FREEBIES = [
+  { id: "tenders", title: "Open World Bank tenders, by country", path: "/tenders", what: "Every open World Bank procurement notice for 65 countries, refreshed daily. No sign-up." },
+  { id: "weekly", title: "The Monday tender email", path: "/tenders#weekly", what: "One email a week with the open notices for your country. Confirm once, leave with one click." },
+  { id: "scorecard", title: "Bid / No-Bid Scorecard (Excel)", path: "/files/DeskOS-bid-no-bid-scorecard.xlsx", what: "Twelve honest questions that tell you whether a tender deserves your best people." },
+  { id: "checklist", title: "Tender readiness checklist", path: "/free/tender-checklist", what: "What to have ready before the notice you want appears." },
+  { id: "landed", title: "Landed cost cheat sheet", path: "/free/landed-cost", what: "Duty, VAT, demurrage: the order of the sums, so no cost ambushes your margin." },
+  { id: "safari", title: "Safari quote margin cheat sheet", path: "/free/safari-margin", what: "Commission, park fees, levies and currency: price a trip so the profit survives it." },
+  { id: "calculators", title: "30 working calculators", path: "/start", what: "Ten for each trade, in the browser and in Excel, with the formula beside every result." },
+];
 export const SIGNAL_LIMIT = { free: 25, pro: 200 };
 
 export const AI_PROVIDERS = {

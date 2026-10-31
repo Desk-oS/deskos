@@ -1,5 +1,6 @@
 // Outreach: one honest first touch per business found on OpenStreetMap, plus buyer emails.
-import { DESKS, countryName } from "./catalog.js";
+import { DESKS, countryName, regionOf } from "./catalog.js";
+import { regionNotices } from "./feeds.js";
 import { clip, hmacHex, nowIso, publicUrl, today } from "./lib.js";
 import * as mail from "./mail.js";
 
@@ -33,34 +34,71 @@ const CATEGORY_WORDS = {
   engineer: "engineering firm", consulting: "consultancy", environmental: "environmental consultancy", surveyor: "surveying firm", architect: "architecture practice",
 };
 
-export function firstTouch(env, lead) {
+// The open notices for one country, soonest deadline first (for a personal, checkable first line).
+export function countryNotices(notices, cc) {
+  const day = new Date().toISOString().slice(0, 10);
+  return (notices || []).filter((n) => n.cc === cc && (!n.deadline || n.deadline >= day))
+    .sort((x, y) => (x.deadline || "9999").localeCompare(y.deadline || "9999"));
+}
+
+// One personal first touch. Every fact in it is checkable: where we found the firm (OpenStreetMap)
+// and, for tender firms, a real open World Bank notice in their own country that morning.
+export function firstTouch(env, lead, notices = []) {
   const desk = DESKS[lead.desk];
   const base = publicUrl(env);
   const start = `${base}/start?desk=${lead.desk}&country=${lead.country_code}`;
-  const where = [lead.city, countryName(lead.country_code)].filter(Boolean).join(", ");
+  const country = countryName(lead.country_code);
+  const where = [lead.city, country].filter(Boolean).join(", ");
   const what = CATEGORY_WORDS[lead.category] || "business";
-  const feedLine = desk.feed === "worldbank"
-    ? `It also lists open World Bank procurement notices for ${countryName(lead.country_code)}, refreshed daily from the World Bank's public notices.`
-    : "It does not come with a news feed for your trade yet: you log the items you care about, and if you add your own free AI key it scores them for you.";
+  const name = clip(lead.name, 80);
   const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
-  const subject = `A free ${desk.name} for ${clip(lead.name, 60)}`;
+  const found = `I came across ${name} on OpenStreetMap, listed as ${/^[aeiou]/i.test(what) ? "an" : "a"} ${what}${where ? ` in ${where}` : ""}.`;
+  let subject, middle;
+  if (desk.feed === "worldbank") {
+    const open = countryNotices(notices, lead.country_code);
+    if (open.length) {
+      const n = open[0];
+      subject = `${name}: ${open.length} open World Bank tender${open.length === 1 ? "" : "s"} in ${country}`;
+      middle = [
+        `This morning ${open.length === 1 ? "there is one open World Bank procurement notice" : `there are ${open.length} open World Bank procurement notices`} for ${country}. ${open.length === 1 ? "It" : "The next one to close"}:`,
+        `"${clip(n.title, 160)}"${n.org ? ` (${clip(n.org, 80)})` : ""}${n.deadline ? `, deadline ${n.deadline}` : ""}`,
+        n.url,
+        "",
+        "Finding a notice like that with four days to go usually costs a firm its weekend, and its best people their patience. I built DeskOS so it does not have to go that way: a free desk that puts the open notices for your country in one place every morning, beside ten calculators for the sums otherwise done at midnight (" + desk.examples.join(", ") + ").",
+      ];
+    } else {
+      subject = `A quieter way to watch World Bank tenders in ${country}`;
+      middle = [
+        `World Bank notices for ${country} come in waves, and the one that fits your firm tends to appear in the week nobody is looking. I built DeskOS to do the looking: a free desk that checks the open notices for your country every morning and keeps them beside ten calculators for tender sums (${desk.examples.join(", ")}).`,
+        "",
+        `If you only want to decide faster, the free bid / no-bid scorecard may be the most useful thing in this email: ${base}/files/DeskOS-bid-no-bid-scorecard.xlsx`,
+      ];
+    }
+  } else if (lead.desk === "customs_ip") {
+    subject = `${name}: so the demurrage never eats the margin again`;
+    middle = [
+      "You may know the moment: the quote went out clean, then the container sat two days longer than planned, or the duty and VAT came out different from what the client was told, and the margin quietly disappeared.",
+      "",
+      `I built DeskOS for ${desk.audience}: a free web desk with ten working calculators (${desk.examples.join(", ")}), each showing its formula, and the same calculators as an Excel workbook.`,
+      `There is also a free one-page cheat sheet on the order of landed-cost sums: ${base}/free/landed-cost`,
+    ];
+  } else {
+    subject = `${name}: price the trip so the profit survives it`;
+    middle = [
+      "A safari quote can look healthy on paper and still lose money once operator commission, park fees, levies and the exchange rate have each had their turn.",
+      "",
+      `I built DeskOS for ${desk.audience}: a free web desk with ten working calculators (${desk.examples.join(", ")}), each showing its formula, and the same calculators as an Excel workbook.`,
+      `There is also a free cheat sheet on safari quote margins: ${base}/free/safari-margin`,
+    ];
+  }
   const body = [
-    `Hello ${clip(lead.name, 80)} team,`,
-    "",
-    `I found ${clip(lead.name, 80)} on OpenStreetMap, listed as a ${what}${where ? ` in ${where}` : ""}.`,
-    "",
-    `I make DeskOS, a free web desk for ${desk.audience}. It has ten working calculators, for example ${desk.examples.join(", ")}, and the same calculators as an Excel workbook.`,
-    feedLine,
-    "",
-    `The free desk costs nothing and needs no card. Set one up here: ${start}`,
-    `Or look first at a sample desk: ${base}/sample/${lead.desk}`,
-    "",
-    "If this is not useful, no reply is needed and I will not follow up.",
-    "",
-    sender,
-    "DeskOS",
+    `Hello ${name} team,`, "", found, "", ...middle, "",
+    `It is free, needs no card, and takes a minute: ${start}`,
+    `Or look at a sample desk first: ${base}/sample/${lead.desk}`, "",
+    "If this is not for you, no reply is needed and I will not write again.", "",
+    sender, "DeskOS",
   ].join("\n");
-  return { subject, body };
+  return { subject: clip(subject, 180), body };
 }
 
 // Queues today's first touches. Caps: COLD_DAILY (default 12) per UTC day, never more than once per address.
@@ -76,6 +114,7 @@ export async function queueFirstTouches(env, opts = {}) {
   if (room <= 0) { out.reason = "daily cold cap reached"; return out; }
   const leads = (await env.DB.prepare("SELECT * FROM leads WHERE status = 'new' AND email != '' ORDER BY created_at LIMIT ?").bind(Math.min(room * 2, 30)).all()).results || [];
   const fetcher = opts.fetch || fetch;
+  const byRegion = new Map();
   for (const l of leads) {
     if (room <= 0) break;
     const to = l.email.toLowerCase();
@@ -89,7 +128,13 @@ export async function queueFirstTouches(env, opts = {}) {
       out.skipped.push({ lead_id: l.lead_id, why });
       continue;
     }
-    const t = firstTouch(env, l);
+    let notices = [];
+    if (DESKS[l.desk] && DESKS[l.desk].feed === "worldbank") {
+      const reg = regionOf(l.country_code);
+      if (!byRegion.has(reg)) byRegion.set(reg, await regionNotices(env, reg, { fetch: opts.fetch }));
+      notices = byRegion.get(reg);
+    }
+    const t = firstTouch(env, l, notices);
     const body = `${t.body}\n\n--\nNot interested? Unsubscribe in one click: ${await unsubscribeUrl(env, to)} (or reply "stop").\nDeskOS · ${postal}`;
     const id = await mail.enqueue(env, { to, subject: t.subject, body, kind: "first", ref: l.lead_id });
     if (id) {
@@ -111,18 +156,22 @@ export function supportLine(env) {
 export async function sendDeskLink(env, ctx, unit, link, reason = "new") {
   const desk = DESKS[unit.desk];
   const subject = reason === "new" ? `Your DeskOS desk is ready: ${desk.name}` : "Your DeskOS desk link";
+  const firstStep = desk.feed === "worldbank"
+    ? "A good first five minutes: open the Signals tab and look at what is open in your country today, then put three words that describe your work under Assets and keywords."
+    : "A good first five minutes: open the Calculators tab and run the one you did by hand most recently, with real numbers. If the answer surprises you, that is the point.";
   const body = [
     `Hello ${unit.firm_name} team,`,
     "",
-    reason === "new" ? `Your free DeskOS desk (${desk.name}) is ready. Open it here (keep this link private, it is your login):` : "Here is the private link to your DeskOS desk (it is your login, keep it private):",
+    reason === "new" ? `Welcome to DeskOS. Your ${desk.name} is ready. Open it here (keep this link private, it is your login):` : "Here is the private link to your DeskOS desk (it is your login, keep it private):",
     "",
     link,
     "",
-    "What is inside: ten calculators for your trade, a signals list, your assets and keywords, and AI scoring with your own key.",
+    reason === "new" ? firstStep : "What is inside: ten calculators for your trade, a signals list, your assets and keywords, and AI scoring with your own key.",
     desk.feed_note,
     "",
     supportLine(env),
     "",
+    clip(env.SENDER_NAME || "The DeskOS team", 60),
     "DeskOS",
   ].join("\n");
   return mail.sendNow(env, ctx, { to: unit.email, subject, body, kind: "welcome", ref: unit.unit_id }, mailOpts(env));

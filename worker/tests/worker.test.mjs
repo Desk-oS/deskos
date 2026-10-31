@@ -367,8 +367,9 @@ test("first touches need a lane and a postal address, carry unsubscribe + postal
   const q = await queueFirstTouches(env);
   assert.equal(q.queued, 1);
   const ob = env.DB.one("SELECT * FROM outbox WHERE kind = 'first'");
-  assert.match(ob.body, /found Galaxy Travel on OpenStreetMap/);
-  assert.match(ob.body, /no news feed for your trade yet|does not come with a news feed/);
+  assert.match(ob.body, /came across Galaxy Travel on OpenStreetMap/);
+  assert.doesNotMatch(ob.body, /World Bank/); // the safari desk has no feed: none is claimed
+  assert.match(ob.body, /\/free\/safari-margin/);
   assert.match(ob.body, /unsubscribe\?e=sales%40galaxy\.test&t=[0-9a-f]{32}/);
   assert.match(ob.body, /PO Box 1, Harare/);
   assert.doesNotMatch(ob.body, /pre-?loaded|live intelligence|guarantee/i);
@@ -388,11 +389,25 @@ test("first touch respects DNC and the daily cap", async () => {
   env.COLD_DAILY = "0";
   assert.match((await queueFirstTouches(env)).reason, /cap/);
 });
-test("tender first touch mentions the real feed; customs does not", () => {
-  const t = firstTouch(env, { name: "Eng Co", desk: "tender_esg", country_code: "KE", city: "Nairobi", category: "engineer" });
-  assert.match(t.body, /World Bank procurement notices for Kenya/);
+test("tender first touch names a real open notice in the firm's own country; customs claims no feed", () => {
+  const lead = { name: "Eng Co", desk: "tender_esg", country_code: "KE", city: "Nairobi", category: "engineer" };
+  const notices = [
+    { ext_id: "A", title: "Later notice", org: "Org", cc: "KE", deadline: "2099-12-31", url: "https://x/a" },
+    { ext_id: "B", title: "Rural water supervision", org: "Ministry of Water", cc: "KE", deadline: "2099-01-15", url: "https://x/b" },
+    { ext_id: "C", title: "Ugandan notice", org: "Org", cc: "UG", deadline: "2099-01-01", url: "https://x/c" },
+    { ext_id: "D", title: "Closed notice", org: "Org", cc: "KE", deadline: "2000-01-01", url: "https://x/d" },
+  ];
+  const t = firstTouch(env, lead, notices);
+  assert.match(t.subject, /Eng Co: 2 open World Bank tenders in Kenya/);
+  assert.match(t.body, /there are 2 open World Bank procurement notices for Kenya/);
+  assert.match(t.body, /"Rural water supervision" \(Ministry of Water\), deadline 2099-01-15\nhttps:\/\/x\/b/); // soonest open deadline, own country only
+  assert.doesNotMatch(t.body, /Ugandan notice|Closed notice/);
+  const quiet = firstTouch(env, lead, []);
+  assert.doesNotMatch(quiet.body, /there (is|are) \d+ open/); // no count is claimed without data
+  assert.match(quiet.body, /bid-no-bid-scorecard\.xlsx/);
   const c = firstTouch(env, { name: "Freight Co", desk: "customs_ip", country_code: "CO", city: "", category: "logistics" });
   assert.doesNotMatch(c.body, /World Bank/);
+  assert.match(c.body, /\/free\/landed-cost/);
 });
 test("unsubscribe link adds to DNC and suppression; a forged link does nothing", async () => {
   const { unsubscribeUrl } = await import("../src/outreach.js");
