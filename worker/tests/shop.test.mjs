@@ -70,7 +70,7 @@ test("memo: one order per payment, intake, owner notified, delivery emailed, ref
   assert.equal(env.DB.one("SELECT status FROM orders").status, "delivered");
   assert.match(mimeText(sent.filter((s) => s.to === "buyer@firm.test").pop().mime), /Decision: BID/);
   assert.match(await (await call(link.pathname + link.search)).text(), /Decision: BID/);
-  await whop({ type: "refund.created", data: { id: "pay_1", plan: { id: "plan_m" }, user: { email: "buyer@firm.test" } } }, "w4");
+  await whop({ type: "refund.created", data: { id: "rfnd_1", payment: { id: "pay_1" }, amount: 49 } }, "w4"); // Whop's real shape: no plan, own id
   assert.equal(env.DB.one("SELECT status FROM orders").status, "refunded");
   const lst = await (await call("/api/orders", { headers: adminHeaders(env) })).json();
   assert.equal(lst.orders.length, 1);

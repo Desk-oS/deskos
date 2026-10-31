@@ -168,6 +168,16 @@ export async function handleWhop(env, ctx, request, raw) {
     env.DB.prepare("INSERT INTO audit (at, event, unit_id, detail) VALUES (?, 'WHOP', ?, ?)").bind(nowIso(), unitId || "", clip(`${event} ${email} plan=${planId} ${note}`, 300)),
   ]);
   if (!activate && !deactivate) { await record("", "ignored event"); return json({ ok: true, ignored: event || "unknown event" }); }
+  // Refunds and disputes carry their own id (rfnd_/dspt_) and may carry no plan: find a one-time order by its payment.
+  if (/refund|dispute|chargeback/.test(event)) {
+    const payRef = String((d.payment && d.payment.id) || d.payment_id || "");
+    const byPay = payRef ? await env.DB.prepare("SELECT * FROM orders WHERE whop_ref = ?").bind(payRef).first() : null;
+    if (byPay && PRODUCTS[byPay.product] && PRODUCTS[byPay.product].billing === "one_time") {
+      await env.DB.prepare("UPDATE orders SET status = 'refunded', updated_at = ? WHERE order_id = ?").bind(nowIso(), byPay.order_id).run();
+      await record(byPay.unit_id, `${byPay.product} refunded (order closed)`);
+      return json({ ok: true, refunded: true });
+    }
+  }
   const product = resolveProduct(env, d);
   if (!product) { await record("", "not a DeskOS plan"); return json({ ok: true, ignored: "plan" }); }
   let unit = null;
