@@ -23,7 +23,7 @@ function planIds(env, id) {
 // configured at all, any paid event means Pro (the original single-product behaviour).
 export function resolveProduct(env, d = {}) {
   const metas = [d.metadata, d.product && d.product.metadata, d.plan && d.plan.metadata, d.membership && d.membership.metadata, d.access_pass && d.access_pass.metadata];
-  for (const m of metas) if (m && PRODUCTS[m.deskos_product]) return m.deskos_product;
+  for (const m of metas) if (m && m.deskos_product) return PRODUCTS[m.deskos_product] ? m.deskos_product : ""; // "free" or unknown: never a paid product
   const planId = String(d.plan_id || (d.plan && d.plan.id) || (d.membership && d.membership.plan_id) || "");
   let anyConfigured = false;
   for (const id of Object.keys(PRODUCTS)) {

@@ -43,6 +43,13 @@ test("product resolution: metadata first, then plan ids; unknown plans are ignor
   assert.equal(resolveProduct(env, { plan_id: "plan_x" }), "");
 });
 
+test("the free desk on Whop never resolves to a paid product, even with no plan ids configured", () => {
+  const bare = { ...env }; for (const k of Object.keys(bare)) if (k.startsWith("WHOP_PLAN_")) delete bare[k];
+  assert.equal(resolveProduct(bare, { product: { metadata: { deskos_product: "free" } }, plan_id: "plan_free" }), "");
+  assert.equal(resolveProduct(bare, { metadata: { deskos_product: "something_new" } }), "");
+  assert.equal(resolveProduct(bare, { plan_id: "plan_x" }), "pro"); // the original single-product behaviour is unchanged
+});
+
 test("memo: one order per payment, intake, owner notified, delivery emailed, refund closes it", async () => {
   const sent = armMail(env);
   env.WHOP_PLAN_MEMO = "plan_m"; env.OWNER_EMAIL = "owner@deskos.test";
