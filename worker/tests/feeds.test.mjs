@@ -184,3 +184,15 @@ test("owner overview shows harvest health per source", async () => {
   assert.equal(j.harvest.sources.find((s) => s.id === "austender").error, "HTTPError 403");
   assert.equal(j.harvest.sources.find((s) => s.id === "sam").status, "needs_key");
 });
+
+test("sample desk shows every source in its region, even when one source was harvested last", async () => {
+  seed(env);
+  // 30 fresh South African rows harvested after everything else must not crowd out the other sources
+  seed(env, Array.from({ length: 30 }, (_, i) => ["ZA", day(9), "za_etenders", `ZA-new-${i}`, `Fresh tender ${i}`, "Dept", "South Africa", "AFRICA", "Tender", "", iso(0)]), iso(0));
+  const html = await (await call("/sample/tender_esg")).text();
+  assert.match(html, /Supervision of borehole drilling/); // ke_ppip
+  assert.match(html, /Water quality survey/); // ungm
+  assert.match(html, /Fresh tender 0/); // za_etenders
+  assert.doesNotMatch(html, /Fresh tender 5/); // at most 3 per source
+  assert.doesNotMatch(html, /Closed notice/);
+});

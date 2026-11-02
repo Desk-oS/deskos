@@ -73,8 +73,11 @@ export async function countryNotices(env, cc, opts = {}) {
 export async function regionNotices(env, region, opts = {}) {
   if (!REGIONS[region]) return [];
   const lim = Math.max(1, Math.min(200, opts.limit || 60));
-  const rows = (await env.DB.prepare(`SELECT ${NOTICE_COLS} FROM notices WHERE region = ? AND (deadline = '' OR deadline >= ?) ORDER BY added DESC, deadline LIMIT ?`)
-    .bind(region, today(), lim).all()).results || [];
+  // perSource: the newest few from each source (the sample desk shows every source, not just the last one harvested)
+  const sql = opts.perSource
+    ? `SELECT ${NOTICE_COLS} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY source ORDER BY added DESC, deadline) AS rn FROM notices WHERE region = ? AND (deadline = '' OR deadline >= ?)) WHERE rn <= ${Math.max(1, Math.min(10, opts.perSource | 0))} ORDER BY rn, source LIMIT ?`
+    : `SELECT ${NOTICE_COLS} FROM notices WHERE region = ? AND (deadline = '' OR deadline >= ?) ORDER BY added DESC, deadline LIMIT ?`;
+  const rows = (await env.DB.prepare(sql).bind(region, today(), lim).all()).results || [];
   if (rows.length || opts.fallback === false || (await harvestState(env)).fresh) return rows;
   return (await worldBankRegion(env, region, opts)).slice(0, lim);
 }

@@ -670,7 +670,7 @@ async function sampleData(env, desk) {
   let signals = [];
   if (DESKS[desk].feed) {
     // a fair sample: newest notices for the region, taken in turn from each source so every source shows
-    const notices = await regionNotices(env, SAMPLE_REGION[desk], { limit: 200 });
+    const notices = await regionNotices(env, SAMPLE_REGION[desk], { limit: 60, perSource: 3 });
     const bySource = new Map();
     for (const n of notices) { if (!bySource.has(n.source)) bySource.set(n.source, []); bySource.get(n.source).push(n); }
     const mixed = [];
