@@ -1,0 +1,36 @@
+name: harvest
+# Daily tender harvest: reads the public sources in worker/src/sources.json and writes open notices to D1.
+# One run is about 3 to 4 minutes (Kenya's portal is the slow one). The Worker's 05:00 UTC cycle delivers them.
+on:
+  schedule:
+    - cron: "20 4 * * *"
+  workflow_dispatch:
+    inputs:
+      backfill:
+        description: "First load: 45 days back, caps lifted (TED stays at 4 days)"
+        type: boolean
+        default: false
+      only:
+        description: "Comma-separated source ids (empty = all)"
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: harvest
+  cancel-in-progress: false
+jobs:
+  harvest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Harvester tests (offline)
+        run: python3 -m unittest discover -s harvest
+      - name: Harvest
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SAM_API_KEY: ${{ secrets.SAM_API_KEY }}
+          BACKFILL: ${{ inputs.backfill && '--backfill' || '' }}
+          ONLY: ${{ inputs.only }}
+        run: python3 harvest/harvest.py $BACKFILL ${ONLY:+--only "$ONLY"}

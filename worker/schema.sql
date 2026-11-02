@@ -143,3 +143,31 @@ CREATE TABLE IF NOT EXISTS subscribers (
   confirmed_at TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_subscribers_due ON subscribers(status, last_sent);
+
+-- tender intelligence (harvest/harvest.py fills these once a day from 14 public sources; the Worker only reads them)
+-- region is one of AFRICA, MENA, EUROPE, SOUTH_ASIA, EAST_ASIA_PACIFIC, LATAM, NORTH_AMERICA, GLOBAL (multi-country).
+CREATE TABLE IF NOT EXISTS notices (
+  cc TEXT NOT NULL DEFAULT '',
+  deadline TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL,
+  ext_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  org TEXT NOT NULL DEFAULT '',
+  country TEXT NOT NULL DEFAULT '',
+  region TEXT NOT NULL DEFAULT 'GLOBAL',
+  kind TEXT NOT NULL DEFAULT '',
+  method TEXT NOT NULL DEFAULT '',
+  published TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  contact TEXT NOT NULL DEFAULT '',
+  value TEXT NOT NULL DEFAULT '',
+  added TEXT NOT NULL,
+  PRIMARY KEY (cc, deadline, source, ext_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_notices_region_added ON notices(region, added);
+CREATE TABLE IF NOT EXISTS source_runs (
+  source TEXT PRIMARY KEY, last_run TEXT NOT NULL DEFAULT '', last_ok TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '',
+  fetched INTEGER NOT NULL DEFAULT 0, added INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT ''
+);
+-- a desk's source choice (Pro). No row, or an empty list, means every source.
+CREATE TABLE IF NOT EXISTS unit_sources (unit_id TEXT PRIMARY KEY, sources TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '');

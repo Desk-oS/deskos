@@ -38,6 +38,15 @@ await new Promise((ok) => server.listen(8789, "127.0.0.1", ok));
 
 const problems = [];
 const shot = async (name) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, name + ".png"), fullPage: true }); };
+// page.waitForFunction polls with new Function(), which the strict CSP (script-src 'self') refuses; poll with evaluate instead.
+async function until(fn, _arg, opts = {}) {
+  const end = Date.now() + (opts.timeout || 5000);
+  for (;;) {
+    if (await page.evaluate(fn).catch(() => false)) return;
+    if (Date.now() > end) throw new Error("timed out waiting for " + fn.toString().slice(0, 120));
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 const check = (cond, msg) => { if (!cond) problems.push(msg); console.log((cond ? "  ok  " : "  FAIL ") + msg); };
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -57,7 +66,7 @@ try {
   await page.fill("#f-email", "browser@test.example");
   await page.selectOption("#f-country", "KE");
   await page.click("#start-form button[type=submit]");
-  await page.waitForFunction(() => document.getElementById("start-msg").textContent.trim().length > 0, null, { timeout: 5000 });
+  await until(() => document.getElementById("start-msg").textContent.trim().length > 0, null, { timeout: 5000 });
   const msg = await page.textContent("#start-msg");
   check(/on its way|inbox/i.test(msg) && !/\/os\//.test(msg), "sign-up confirms by email without showing the link: " + msg.trim().slice(0, 80));
   check(sent.length === 1, "welcome email sent once");
@@ -70,13 +79,14 @@ try {
   check(!page.url().includes("?k="), "key stripped from the address bar");
   await page.waitForSelector("#signals table");
   check((await page.textContent("#signals")).includes("ESIA consultant"), "real World Bank notice shown");
-  check(!(await page.textContent("#signals")).includes("Uganda"), "other-country notice not shown on free");
+  check((await page.textContent("#signals")).includes("Uganda"), "free desk follows its whole region (Uganda shown after Kenya)");
+  check((await page.textContent("#feed-prefs")).includes("Regions and sources"), "region picker shown");
 
   // add a signal
   await page.click("button:text-is(\"Add a signal\")");
   await page.fill("#s-title", "Gazette: new ESIA regulations");
   await page.click("button:text-is(\"Add signal\")");
-  await page.waitForFunction(() => document.getElementById("signals").textContent.includes("Gazette: new ESIA"));
+  await until(() => document.getElementById("signals").textContent.includes("Gazette: new ESIA"));
   check(true, "manual signal added");
 
   // calculators
@@ -94,23 +104,30 @@ try {
   await page.selectOption("#a-prov", "gemini");
   await page.fill("#a-key", "AIzaSyBrowserTest-1234567890abcd");
   await page.click("#ai button:text-is(\"Save\")");
-  await page.waitForFunction(() => document.getElementById("ai").textContent.includes("is saved"), null, { timeout: 5000 })
+  await until(() => document.getElementById("ai").textContent.includes("is saved"), null, { timeout: 5000 })
     .catch(async (e) => { console.log("AI pane:", (await page.textContent("#ai")).slice(0, 300), "| body tail:", (await page.textContent("body")).slice(-300)); throw e; });
   check(true, "AI key saved and masked");
   await page.click("button[data-tab=signals]");
   await page.click("button:text-is(\"Score unscored with my AI key\")");
-  await page.waitForFunction(() => document.getElementById("signals").textContent.includes("Matches water ESIA work"), null, { timeout: 5000 });
+  await until(() => document.getElementById("signals").textContent.includes("Matches water ESIA work"), null, { timeout: 5000 });
   check(true, "scores from the provider shown");
   await shot("2-desk-signals");
   await page.click("button[data-tab=plan]");
   check((await page.textContent("#plan")).includes("Bid / No-Bid Memo"), "desk plan tab lists the services");
 
+  // region choice on the free desk: one region (radio), saved through the desk API
+  await page.click("button[data-tab=signals]");
+  await page.check('#feed-prefs input[value="EUROPE"]');
+  await page.click('#feed-prefs button:text-is("Save and fetch")');
+  await until(() => document.querySelector(".toast") && /Saved/.test(document.querySelector(".toast").textContent), null, { timeout: 5000 });
+  check(await page.isChecked('#feed-prefs input[value="EUROPE"]') && !(await page.isChecked('#feed-prefs input[value="AFRICA"]')), "free desk switches its one region");
+
   // public tender page + the Monday email form (real browser submit)
   await page.goto(B + "/tenders/ke");
-  check((await page.textContent("body")).includes("Open World Bank tenders in Kenya"), "Kenya tender page renders");
+  check((await page.textContent("body")).includes("Open tenders in Kenya"), "Kenya tender page renders");
   await page.fill("#w-email", "monday@test.example");
   await page.click("#weekly button[type=submit]");
-  await page.waitForFunction(() => document.querySelector("#weekly [data-msg]").textContent.trim().length > 0, null, { timeout: 5000 });
+  await until(() => document.querySelector("#weekly [data-msg]").textContent.trim().length > 0, null, { timeout: 5000 });
   check(/confirm/i.test(await page.textContent("#weekly [data-msg]")), "Monday email asks for confirmation: " + (await page.textContent("#weekly [data-msg]")).trim().slice(0, 60));
   await shot("2b-tenders-ke");
 
@@ -131,7 +148,7 @@ try {
     await page.fill("#i-tender", "https://projects.worldbank.org/en/projects-operations/procurement-detail/OP001");
     await page.fill("#i-firm_profile", "Twelve years of ESIA work, four similar contracts.");
     await page.click("form[data-post] button[type=submit]");
-    await page.waitForFunction(() => document.querySelector("form[data-post] [data-msg]").textContent.trim().length > 0, null, { timeout: 5000 });
+    await until(() => document.querySelector("form[data-post] [data-msg]").textContent.trim().length > 0, null, { timeout: 5000 });
     check(/received|thank/i.test(await page.textContent("form[data-post] [data-msg]")), "intake form submits: " + (await page.textContent("form[data-post] [data-msg]")).trim().slice(0, 60));
     await shot("2c-order");
   }
@@ -147,10 +164,10 @@ try {
   await page.fill("#pw", env.DESKOS_OWNER_PASSWORD);
   await page.click("button[type=submit]");
   await page.waitForSelector("#tabs");
-  await page.waitForFunction(() => document.getElementById("pane") && document.getElementById("pane").textContent.includes("Daily cycle"), null, { timeout: 5000 });
+  await until(() => document.getElementById("pane") && document.getElementById("pane").textContent.includes("Daily cycle"), null, { timeout: 5000 });
   check(true, "console overview renders");
   await page.click("button[data-tab=desks]");
-  await page.waitForFunction(() => document.getElementById("pane").textContent.includes("Browser Test Engineering"), null, { timeout: 5000 });
+  await until(() => document.getElementById("pane").textContent.includes("Browser Test Engineering"), null, { timeout: 5000 });
   check(true, "console lists the new desk");
   await shot("3-console-desks");
   for (const t of ["leads", "orders", "mail", "posting", "setup"]) {

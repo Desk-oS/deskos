@@ -148,14 +148,15 @@ test("Monday email: double opt-in, a small drip batch, nothing for empty weeks, 
 
 test("public tender pages: open notices only, per country, in the sitemap, CSP-clean", async () => {
   const ke = await (await call("/tenders/ke")).text();
-  assert.match(ke, /Open World Bank tenders in Kenya/);
+  assert.match(ke, /Open tenders in Kenya/);
+  assert.match(ke, /World Bank notices are shown meanwhile/); // honest about the fallback before the first harvest
   assert.match(ke, /procurement-detail\/OP001/);
   assert.doesNotMatch(ke, /OP002|OP003|OP004/); // award, closed, Uganda
   assert.equal((await call("/tenders/zz")).status, 404);
   assert.match(await (await call("/tenders/ug")).text(), /OP004/);
   const sm = await (await call("/sitemap.xml")).text();
-  for (const l of ["/tenders/ke", "/tenders/zw", "/free/landed-cost", "/free/safari-margin", "/free/tender-checklist"]) assert.ok(sm.includes(l), l);
-  for (const p of ["/tenders", "/tenders/ke", "/free/tender-checklist", "/free/landed-cost", "/free/safari-margin"]) {
+  for (const l of ["/tenders/ke", "/tenders/zw", "/tenders/us", "/tenders/fr", "/sources", "/free/landed-cost", "/free/safari-margin", "/free/tender-checklist"]) assert.ok(sm.includes(l), l);
+  for (const p of ["/tenders", "/tenders/ke", "/sources", "/free/tender-checklist", "/free/landed-cost", "/free/safari-margin"]) {
     const res = await call(p);
     assert.equal(res.status, 200, p);
     const body = await res.text();

@@ -1,25 +1,59 @@
 // DeskOS catalog: regions, desks and plans. Everything here describes what the code actually does.
 import CALCS from "./calculators.json" with { type: "json" };
+import COUNTRIES from "./countries.json" with { type: "json" };
+import SOURCES from "./sources.json" with { type: "json" };
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 
-export const REGIONS = {
-  LATAM: { label: "Latin America", countries: { CO: "Colombia", CL: "Chile", MX: "Mexico", PE: "Peru", BR: "Brazil", CR: "Costa Rica", PA: "Panama", UY: "Uruguay", EC: "Ecuador", AR: "Argentina" } },
-  MENA: { label: "Middle East and North Africa", countries: { JO: "Jordan", MA: "Morocco", EG: "Egypt", OM: "Oman", AE: "United Arab Emirates", TN: "Tunisia", QA: "Qatar", BH: "Bahrain", LB: "Lebanon", IQ: "Iraq" } },
-  SOUTH_SE_ASIA: { label: "South and Southeast Asia", countries: { VN: "Vietnam", PH: "Philippines", MY: "Malaysia", ID: "Indonesia", TH: "Thailand", LK: "Sri Lanka", PK: "Pakistan", BD: "Bangladesh", NP: "Nepal", KH: "Cambodia" } },
-  EUROPE_EAST_SOUTH: { label: "Eastern and Southern Europe", countries: { RO: "Romania", PL: "Poland", GR: "Greece", PT: "Portugal", BG: "Bulgaria", RS: "Serbia", HR: "Croatia", HU: "Hungary", UA: "Ukraine", MD: "Moldova" } },
-  CARIBBEAN_PACIFIC: { label: "Caribbean and Pacific", countries: { JM: "Jamaica", TT: "Trinidad and Tobago", DO: "Dominican Republic", BB: "Barbados", BS: "Bahamas", FJ: "Fiji", PG: "Papua New Guinea", MU: "Mauritius", HT: "Haiti", WS: "Samoa" } },
-  AFRICA: { label: "Sub-Saharan Africa", countries: { ZA: "South Africa", BW: "Botswana", NA: "Namibia", KE: "Kenya", NG: "Nigeria", GH: "Ghana", TZ: "Tanzania", RW: "Rwanda", ZM: "Zambia", ZW: "Zimbabwe", UG: "Uganda", SN: "Senegal", ET: "Ethiopia", MZ: "Mozambique", MW: "Malawi" } },
+// Seven regions plus GLOBAL (notices that cover several countries). Every economy in countries.json belongs to one.
+const REGION_LABELS = {
+  AFRICA: "Sub-Saharan Africa",
+  MENA: "Middle East and North Africa",
+  EUROPE: "Europe and Central Asia",
+  SOUTH_ASIA: "South Asia",
+  EAST_ASIA_PACIFIC: "East Asia and Pacific",
+  LATAM: "Latin America and the Caribbean",
+  NORTH_AMERICA: "North America",
+  GLOBAL: "Multi-country and global",
 };
+export const REGION_IDS = Object.keys(REGION_LABELS);
+export const REGIONS = Object.fromEntries(REGION_IDS.map((id) => [id, { label: REGION_LABELS[id], countries: {} }]));
+for (const c of [...COUNTRIES].sort((x, y) => x.name.localeCompare(y.name))) REGIONS[c.region].countries[c.cc] = c.name;
+const CC_REGION = Object.fromEntries(COUNTRIES.map((c) => [c.cc, c.region]));
+export const COUNTRY_COUNT = COUNTRIES.length;
 
 export function regionOf(cc) {
-  for (const [code, r] of Object.entries(REGIONS)) if (r.countries[cc]) return code;
-  return "";
+  return CC_REGION[String(cc || "").toUpperCase()] || "";
 }
 export function countryName(cc) {
   const reg = regionOf(cc);
-  return reg ? REGIONS[reg].countries[cc] : cc;
+  return reg ? REGIONS[reg].countries[String(cc).toUpperCase()] : cc;
 }
+export function regionLabel(id) {
+  return REGION_LABELS[id] || id;
+}
+
+// The public tender sources the harvester reads (harvest/harvest.py). One list for code and pages.
+export { SOURCES };
+export const SOURCE_IDS = SOURCES.map((s) => s.id);
+// Sources that need a key (SAM.gov) are left out of the public count until the harvester has a key for them.
+export const LIVE_SOURCES = SOURCES.filter((s) => !s.needs_key);
+export const SOURCE_COUNT = LIVE_SOURCES.length;
+export function sourceShort(id) {
+  const s = SOURCES.find((x) => x.id === id);
+  return s ? s.short : id === "manual" ? "Added by you" : id;
+}
+// Asked for and checked, but not readable without a browser or a login today. Shown on /sources so nobody has to guess.
+export const SOURCES_NOT_YET = [
+  ["African Development Bank", "its procurement pages sit behind a bot challenge"],
+  ["Asian Development Bank", "notices only render in a browser"],
+  ["Inter-American Development Bank", "notices only render in a browser"],
+  ["Ghana (GHANEPS)", "search needs a form session"],
+  ["Uganda (eGP)", "notices only render in a browser"],
+];
+
+// What each plan reads from the shared notice table. Pro and the Bid Desk choose regions and sources.
+export const FEED = { free: { regions: 1, per_day: 10 }, pro: { regions: REGION_IDS.length, per_day: 40 } };
 
 // feed: what arrives in the desk automatically. Only the tender desk has a real public feed today.
 export const DESKS = {
@@ -46,8 +80,8 @@ export const DESKS = {
     name: "Tender and donor ESG desk",
     audience: "engineering, environmental and social, and donor advisory firms",
     examples: ["bill of quantities stress tests", "QCBS score simulation", "liquidated damages exposure"],
-    feed: "worldbank",
-    feed_note: "Open World Bank procurement notices for your country (your whole region on Pro), refreshed once a day from the World Bank's public notices API. Contract awards are left out.",
+    feed: "tenders",
+    feed_note: "Open tenders from 13 public sources (World Bank, UN agencies, UNDP, EBRD, the EU's TED, and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia), read once a day. The free desk follows one region, your own country first; Pro follows the regions and sources you choose. Contract awards are left out.",
     calculators: CALCS.tender_esg,
   },
 };
@@ -62,7 +96,7 @@ export const PLANS = {
       "Ten working calculators for your trade, in the browser and as an Excel workbook",
       "A signals list you fill yourself (up to 25 kept)",
       "Score signals with your own Gemini, Groq or OpenRouter key, 10 at a time",
-      "Tender desk: open World Bank notices for your own country, daily",
+      "Tender desk: open tenders from all 13 sources for one region, your own country first, up to 10 new a day",
     ],
   },
   pro: {
@@ -71,7 +105,7 @@ export const PLANS = {
     price: "$49 a month",
     features: [
       "Everything in the free desk, with up to 200 signals kept",
-      "Tender desk: World Bank notices for your whole region, filtered by your keywords",
+      "Tender desk: every region you choose, the sources you choose and your keywords, up to 40 new a day",
       "Automatic daily scoring of new signals with your own AI key",
       "A daily email when new matching notices arrive",
       "CSV export of your signals",
@@ -86,7 +120,7 @@ export const PRODUCTS = {
   pro: {
     id: "pro", env: "PRO", kind: "plan", billing: "renewal", usd: 49, price: "$49 a month", name: "DeskOS Pro",
     feeling: "Stop opening ten tabs every morning. The notices that match your work come to you.",
-    who: "Firms that already use the free desk and want the whole region, keyword filters and a daily email.",
+    who: "Firms that already use the free desk and want more regions, a choice of sources, keyword filters and a daily email.",
     gets: PLANS.pro.features,
     when: "At once: your desk upgrades the moment Whop confirms payment.",
     promise: "Cancel in Whop at any time; you drop back to the free desk at the end of the month you paid for.",
@@ -97,7 +131,7 @@ export const PRODUCTS = {
     who: "Engineering, environmental and social, and donor advisory firms that bid on public and donor-funded work.",
     gets: [
       "DeskOS Pro included for as long as Bid Desk runs",
-      "A person watches the open notices for your countries and sectors every week",
+      "A person watches the open notices from all sources for your countries and sectors every week",
       "A short written shortlist every Monday: what is open, why it fits or does not",
       "Up to 4 written bid / no-bid memos a month on the tenders you choose",
       "A setup call in the first week (the Desk Setup service, included)",
@@ -114,7 +148,7 @@ export const PRODUCTS = {
     feeling: "One tender, one clear answer. Decide before the deadline decides for you.",
     who: "Any firm looking at one tender and unsure whether it is worth the effort.",
     gets: [
-      "A written memo (1 to 2 pages) on one tender you send us: World Bank or any public tender with documents",
+      "A written memo (1 to 2 pages) on one tender you send us: any public or donor-funded tender with documents",
       "What the client really asks for, in plain words",
       "Eligibility and qualification check against what you tell us about your firm",
       "How proposals will be scored, the effort it will take, the risks, and a clear bid / no-bid with reasons",
@@ -155,7 +189,7 @@ export const PRODUCT_IDS = Object.keys(PRODUCTS);
 
 // Free things anyone can take, no card: the flowers.
 export const FREEBIES = [
-  { id: "tenders", title: "Open World Bank tenders, by country", path: "/tenders", what: "Every open World Bank procurement notice for 65 countries, refreshed daily. No sign-up." },
+  { id: "tenders", title: "Open tenders, by country", path: "/tenders", what: "Open tenders from 13 public sources for 217 countries and territories, read once a day. No sign-up." },
   { id: "weekly", title: "The Monday tender email", path: "/tenders#weekly", what: "One email a week with the open notices for your country. Confirm once, leave with one click." },
   { id: "scorecard", title: "Bid / No-Bid Scorecard (Excel)", path: "/files/DeskOS-bid-no-bid-scorecard.xlsx", what: "Twelve honest questions that tell you whether a tender deserves your best people." },
   { id: "checklist", title: "Tender readiness checklist", path: "/free/tender-checklist", what: "What to have ready before the notice you want appears." },

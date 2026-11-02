@@ -1,7 +1,7 @@
 // Real leads: businesses listed on OpenStreetMap in the trades each desk serves.
 // Only what the listing says is stored (no guessed emails). Listings without an email are kept as
 // "website only" so the owner can reach them by hand. One query per call; mirrors tried in turn.
-import { REGIONS, regionOf } from "./catalog.js";
+import { regionOf } from "./catalog.js";
 import { clip, isEmail, nowIso } from "./lib.js";
 
 export const OVERPASS = [
@@ -75,9 +75,16 @@ export async function hunt(env, desk, cc, opts = {}) {
   return { ok: true, endpoint: used, found: rows.length, added, with_email: withEmail };
 }
 
-// Rotation for the daily automatic hunt: every (desk, country) pair in turn.
+// The lead hunt stays on the 65 markets DeskOS has always worked (tender data now covers every country;
+// cold leads do not need to). Rotation: every (desk, country) pair in turn.
+export const HUNT_COUNTRIES = [
+  "CO", "CL", "MX", "PE", "BR", "CR", "PA", "UY", "EC", "AR", "JO", "MA", "EG", "OM", "AE", "TN", "QA", "BH", "LB", "IQ",
+  "VN", "PH", "MY", "ID", "TH", "LK", "PK", "BD", "NP", "KH", "RO", "PL", "GR", "PT", "BG", "RS", "HR", "HU", "UA", "MD",
+  "JM", "TT", "DO", "BB", "BS", "FJ", "PG", "MU", "HT", "WS", "ZA", "BW", "NA", "KE", "NG", "GH", "TZ", "RW", "ZM", "ZW",
+  "UG", "SN", "ET", "MZ", "MW",
+];
 export function huntPairs() {
   const out = [];
-  for (const reg of Object.values(REGIONS)) for (const cc of Object.keys(reg.countries)) for (const d of Object.keys(SELECTORS)) out.push([d, cc]);
+  for (const cc of HUNT_COUNTRIES) for (const d of Object.keys(SELECTORS)) out.push([d, cc]);
   return out;
 }

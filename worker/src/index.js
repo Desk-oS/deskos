@@ -1,11 +1,11 @@
 // DeskOS Worker: public site, buyer desks, owner console, Whop webhook, daily cycle and mail drain.
-// Honest by construction: the only automatic signals are real World Bank notices; AI scoring only runs on
+// Honest by construction: the only automatic signals are real open tenders from public sources (harvest/harvest.py); AI scoring only runs on
 // the buyer's own key; leads come from public OpenStreetMap listings.
-import { AI_PROVIDERS, DESKS, PRODUCTS, REGIONS, SIGNAL_LIMIT, VERSION, countryName, regionOf } from "./catalog.js";
+import { AI_PROVIDERS, DESKS, FEED, PRODUCTS, REGIONS, SIGNAL_LIMIT, SOURCES, VERSION, countryName, regionOf, sourceShort } from "./catalog.js";
 import { makeCalc } from "./calc.js";
 import { consoleApp, deskApp, siteApp } from "./client.js";
 import { AiError, scoreSignals, testKey } from "./ai.js";
-import { deliverNotices, regionNotices } from "./feeds.js";
+import { cleanRegions, cleanSources, countryNotices, deliverAll, deliverOne, harvestCounts, harvestState, regionNotices, unitRegions, unitSources } from "./feeds.js";
 import { guideBlocks, guideTitle } from "./guides.js";
 import { hunt, huntPairs } from "./hunt.js";
 import {
@@ -15,10 +15,9 @@ import {
 import * as mail from "./mail.js";
 import { firstTouch, mailOpts, queueFirstTouches, sendDeskLink, unsubscribeUrl } from "./outreach.js";
 import {
-  FAVICON_SVG, adminLoginPage, adminShell, deskPage, freePage, guidePage, guidesIndex, landingPage, linkProblemPage, lostPage, messagePage, orderPage, startPage, tendersCountry, tendersIndex, termsPage,
+  FAVICON_SVG, adminLoginPage, adminShell, deskPage, freePage, guidePage, guidesIndex, landingPage, linkProblemPage, lostPage, messagePage, orderPage, startPage, sourcesPage, tendersCountry, tendersIndex, termsPage,
 } from "./pages.js";
 import { FREE_PAGES } from "./free.js";
-import { countryNotices } from "./outreach.js";
 import { buildPdf } from "./pdf.js";
 import {
   checkSubToken, checkoutUrl, confirmSub, createOrder, deliver, leaveSub, orderFromRequest, orderLink, packFile, packList, packType,
@@ -62,7 +61,7 @@ async function deskLink(env, unit) {
 function unitView(u, opts = {}) {
   return {
     unit_id: u.unit_id, firm_name: u.firm_name, email: u.email, desk: u.desk, country_code: u.country_code, country_name: countryName(u.country_code),
-    region: u.region, city: u.city, plan: u.plan, licence_expires: u.plan === "pro" ? u.licence_expires : "", assets: u.assets, keywords: u.keywords,
+    region: regionOf(u.country_code), regions: unitRegions(u), sources: opts.sources || [], max_regions: (FEED[u.plan] || FEED.free).regions, per_day: (FEED[u.plan] || FEED.free).per_day, city: u.city, plan: u.plan, licence_expires: u.plan === "pro" ? u.licence_expires : "", assets: u.assets, keywords: u.keywords,
     digest_on: Boolean(u.digest_on), ai_provider: u.ai_provider, ai_configured: Boolean(u.ai_key_sealed), ai_key_hint: opts.hint || (u.ai_key_sealed ? "saved" : ""),
     feed: Boolean(DESKS[u.desk] && DESKS[u.desk].feed), suspended: Boolean(u.suspended), last_seen: u.last_seen, created_at: u.created_at,
   };
@@ -95,9 +94,9 @@ export async function createUnit(env, p) {
     } catch { /* ignore */ }
     await env.DB.prepare("DELETE FROM settings WHERE k = ?").bind(`pending_pro:${email}`).run();
   }
-  if (DESKS[desk].feed === "worldbank") {
+  if (DESKS[desk].feed) {
     const fresh = await env.DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(unit.unit_id).first();
-    await deliverNotices(env, fresh, await regionNotices(env, region, { fetch: p.fetch }), fresh.plan === "pro" ? 15 : 10).catch(() => 0);
+    await deliverOne(env, fresh, { fetch: p.fetch, days: 7 }).catch(() => 0);
   }
   await audit(env.DB, "DESK_CREATED", unit.unit_id, `${desk} ${cc} via ${unit.source}`);
   return env.DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(unit.unit_id).first();
@@ -265,15 +264,8 @@ export async function handleWhop(env, ctx, request, raw) {
 export async function dailyCycle(env, opts = {}) {
   const out = { feed: {}, scored: 0, digests: 0, weekly: null, hunt: null, outreach: null, expired: 0, pruned: {} };
   const fetcher = opts.fetch;
-  // 1. World Bank notices for tender desks: one request per region with active desks
-  const regions = ((await env.DB.prepare("SELECT DISTINCT region FROM units WHERE desk = 'tender_esg' AND suspended = 0").all()).results || []).map((r) => r.region);
-  for (const reg of regions) {
-    const notices = await regionNotices(env, reg, { fetch: fetcher });
-    const units = (await env.DB.prepare("SELECT * FROM units WHERE desk = 'tender_esg' AND suspended = 0 AND region = ? LIMIT 500").bind(reg).all()).results || [];
-    let added = 0;
-    for (const u of units) added += await deliverNotices(env, u, notices, u.plan === "pro" ? 15 : 10);
-    out.feed[reg] = { notices: notices.length, desks: units.length, added };
-  }
+  // 1. open tenders for tender desks, from the harvested notice table (World Bank fallback if the harvest is stale)
+  out.feed = await deliverAll(env, { fetch: fetcher });
   // 2. keep each desk within its signal limit (feed items first; manual items are never auto-removed)
   for (const [plan, lim] of Object.entries(SIGNAL_LIMIT)) {
     const over = (await env.DB.prepare("SELECT s.unit_id, COUNT(*) AS n FROM signals s JOIN units u ON u.unit_id = s.unit_id WHERE u.plan = ? GROUP BY s.unit_id HAVING n > ?").bind(plan, lim).all()).results || [];
@@ -295,13 +287,13 @@ export async function dailyCycle(env, opts = {}) {
   // 4. Pro: daily digest of today's new notices
   if (mail.mailArmed(env)) {
     const since = `${today()}T00:00:00`;
-    const dig = (await env.DB.prepare("SELECT u.*, COUNT(s.id) AS n FROM units u JOIN signals s ON s.unit_id = u.unit_id WHERE u.plan = 'pro' AND u.digest_on = 1 AND u.suspended = 0 AND s.source = 'worldbank' AND s.created_at >= ? GROUP BY u.unit_id LIMIT ?").bind(since, CAPS.digests_day).all()).results || [];
+    const dig = (await env.DB.prepare("SELECT u.*, COUNT(s.id) AS n FROM units u JOIN signals s ON s.unit_id = u.unit_id WHERE u.plan = 'pro' AND u.digest_on = 1 AND u.suspended = 0 AND s.source != 'manual' AND s.created_at >= ? GROUP BY u.unit_id LIMIT ?").bind(since, CAPS.digests_day).all()).results || [];
     for (const u of dig) {
       if (!(await meterTake(env.DB, "digest", CAPS.digests_day))) break;
-      const items = (await env.DB.prepare("SELECT title, org, country, deadline, url, score FROM signals WHERE unit_id = ? AND source = 'worldbank' AND created_at >= ? ORDER BY id DESC LIMIT 10").bind(u.unit_id, since).all()).results || [];
-      const lines = items.map((s) => `- ${s.title}\n  ${[s.org, s.country, s.deadline && `deadline ${s.deadline}`, s.score !== null && s.score !== undefined && `score ${s.score}`].filter(Boolean).join(" · ")}\n  ${s.url}`);
-      await mail.enqueue(env, { to: u.email, kind: "digest", ref: u.unit_id, subject: `${u.n} new World Bank notice${u.n > 1 ? "s" : ""} for ${u.firm_name}`, body: [
-        `Hello ${u.firm_name} team,`, "", `New open notices in your DeskOS desk today:`, "", ...lines, "", `Open your desk: ${await deskLink(env, u)}`, "",
+      const items = (await env.DB.prepare("SELECT source, title, org, country, deadline, url, score FROM signals WHERE unit_id = ? AND source != 'manual' AND created_at >= ? ORDER BY (deadline = '') ASC, deadline ASC LIMIT 15").bind(u.unit_id, since).all()).results || [];
+      const lines = items.map((s) => `- ${s.title}\n  ${[sourceShort(s.source), s.org, s.country, s.deadline && `deadline ${s.deadline}`, s.score !== null && s.score !== undefined && `score ${s.score}`].filter(Boolean).join(" · ")}\n  ${s.url}`);
+      await mail.enqueue(env, { to: u.email, kind: "digest", ref: u.unit_id, subject: `${u.n} new open tender${u.n > 1 ? "s" : ""} for ${u.firm_name}`, body: [
+        `Hello ${u.firm_name} team,`, "", `New open tenders in your DeskOS desk today${u.n > items.length ? ` (the ${items.length} closing soonest of ${u.n})` : ""}:`, "", ...lines, "", `Open your desk: ${await deskLink(env, u)}`, "",
         "To stop these emails, untick the digest box under Assets and keywords.", "", "DeskOS"].join("\n") });
       out.digests++;
     }
@@ -347,14 +339,17 @@ async function adminApi(env, ctx, request, url, path) {
     case "meta":
       return json({ ok: true, desks: Object.values(DESKS).map((d) => [d.id, d.name]), countries: Object.values(REGIONS).flatMap((r) => Object.entries(r.countries)).map(([cc, n]) => [cc, n]).sort((a, b) => a[1].localeCompare(b[1])) });
     case "overview": {
-      const [u, l, m, a, lc, sig] = await DB.batch([
+      const [u, l, m, a, lc, sig, sr] = await DB.batch([
         DB.prepare("SELECT plan, desk, COUNT(*) AS n FROM units GROUP BY plan, desk"),
         DB.prepare("SELECT status, COUNT(*) AS n FROM leads GROUP BY status"),
         DB.prepare("SELECT kind, status, COUNT(*) AS n FROM outbox WHERE created_at >= ? GROUP BY kind, status").bind(`${today()}T00:00:00`),
         DB.prepare("SELECT at, event, unit_id, detail FROM audit ORDER BY id DESC LIMIT 25"),
         DB.prepare("SELECT v FROM settings WHERE k = 'last_cycle'"),
         DB.prepare("SELECT COUNT(*) AS n FROM signals WHERE created_at >= ?").bind(`${today()}T00:00:00`),
+        DB.prepare("SELECT source, last_run, last_ok, status, fetched, added, error FROM source_runs ORDER BY source"),
       ]);
+      const hs = await harvestState(env);
+      const hc = await harvestCounts(env);
       const desks = { total: 0, pro: 0 };
       for (const r of u.results) { desks.total += r.n; if (r.plan === "pro") desks.pro += r.n; desks[r.desk] = (desks[r.desk] || 0) + r.n; }
       const leads = {};
@@ -363,7 +358,9 @@ async function adminApi(env, ctx, request, url, path) {
       for (const r of m.results) mt[`${r.kind} ${r.status}`] = r.n;
       const meters = (await DB.prepare("SELECT k, n FROM meter WHERE day = ?").bind(today()).all()).results.reduce((o, r) => ((o[r.k] = r.n), o), {});
       meters.signals_added = sig.results[0].n;
-      return json({ ok: true, desks, leads: Object.keys(leads).length ? leads : { none: 0 }, mail_today: Object.keys(mt).length ? mt : { none: 0 }, meters, audit: a.results, last_cycle: lc.results[0] ? lc.results[0].v : "" });
+      return json({ ok: true, desks, leads: Object.keys(leads).length ? leads : { none: 0 }, mail_today: Object.keys(mt).length ? mt : { none: 0 }, meters, audit: a.results, last_cycle: lc.results[0] ? lc.results[0].v : "",
+        harvest: { fresh: hs.fresh, age_hours: hs.age_hours, at: hs.last ? hs.last.at : "", total: hs.last ? hs.last.total : 0, pruned: hs.last ? hs.last.pruned : 0,
+          sources: SOURCES.map((x) => { const r = sr.results.find((y) => y.source === x.id) || {}; return { id: x.id, name: x.short, status: r.status || (x.needs_key ? "needs_key" : "not run"), last_ok: r.last_ok || "", fetched: r.fetched || 0, added: r.added || 0, open: hc.source[x.id] || 0, error: r.error || "" }; }) } });
     }
     case "cycle":
       return json({ ok: true, result: await dailyCycle(env) });
@@ -394,7 +391,7 @@ async function adminApi(env, ctx, request, url, path) {
     }
     case "units/delete": {
       const id = String(body.unit_id || "");
-      await DB.batch([DB.prepare("DELETE FROM signals WHERE unit_id = ?").bind(id), DB.prepare("DELETE FROM units WHERE unit_id = ?").bind(id)]);
+      await DB.batch([DB.prepare("DELETE FROM signals WHERE unit_id = ?").bind(id), DB.prepare("DELETE FROM unit_sources WHERE unit_id = ?").bind(id), DB.prepare("DELETE FROM units WHERE unit_id = ?").bind(id)]);
       await audit(DB, "DESK_DELETED", id, "");
       return json({ ok: true });
     }
@@ -437,7 +434,7 @@ async function adminApi(env, ctx, request, url, path) {
     case "outreach/preview": {
       const l = await DB.prepare("SELECT * FROM leads WHERE lead_id = ?").bind(String(body.lead_id || "")).first();
       if (!l) return json({ ok: false, error: "lead not found" }, 404);
-      const t = firstTouch(env, l, DESKS[l.desk] && DESKS[l.desk].feed ? await regionNotices(env, regionOf(l.country_code)) : []);
+      const t = firstTouch(env, l, DESKS[l.desk] && DESKS[l.desk].feed ? await countryNotices(env, l.country_code, { limit: 30 }) : []);
       return json({ ok: true, subject: t.subject, body: `${t.body}\n\n--\nNot interested? Unsubscribe in one click: ${await unsubscribeUrl(env, l.email || "x@example.com")} (or reply "stop").\nDeskOS · ${env.POSTAL_ADDRESS || "[POSTAL_ADDRESS not set: nothing will be sent]"}` });
     }
     case "mail": {
@@ -532,7 +529,8 @@ async function adminApi(env, ctx, request, url, path) {
         ["Worker requests", "100,000", "~20,000 (site + desks; cron uses ~75)", "see Cloudflare dashboard"],
         ["D1 rows written", "100,000", "~20,000", "see Cloudflare dashboard"],
         ["D1 rows read", "5,000,000", "~1,000,000", "see Cloudflare dashboard"],
-        ["Subrequests per cron run", "50", "≤ 40 (6 feed + 15 AI + 3 hunt + 12 MX)", "-"],
+        ["Subrequests per cron run", "50", "≤ 40 (0 feed, or ≤ 7 World Bank if the harvest is stale; 15 AI + 3 hunt + 12 MX)", "-"],
+        ["Tender harvest (GitHub Actions)", "D1 writes", "~1,500 new notices a day ≈ 6,000 row writes with the prune", "see Overview"],
         ["Desk sign-ups", "-", `${CAPS.signups_day} a day`, String(meters.signup || 0)],
         ["AI scoring calls (buyers' keys)", "-", `${CAPS.ai_calls_day} a day`, String(meters.ai_calls || 0)],
         ["OpenStreetMap hunts", "-", `1 automatic + ${CAPS.hunts_manual_day} manual a day`, String(meters.hunt_manual || 0)],
@@ -582,6 +580,23 @@ async function deskApi(env, ctx, request, unit, action) {
     case "profile": {
       await DB.prepare("UPDATE units SET assets = ?, keywords = ?, digest_on = ?, updated_at = ? WHERE unit_id = ?").bind(clip(body.assets, 3000), clip(body.keywords, 500), body.digest_on ? 1 : 0, nowIso(), id).run();
       return json({ ok: true });
+    }
+    case "feed": {
+      // regions (free: one; Pro: any) and sources (Pro; none ticked or all ticked = every source)
+      const regions = cleanRegions(body.regions, unit.plan);
+      if (!regions.length) return json({ ok: false, error: "Choose at least one region." }, 400);
+      if (Array.isArray(body.regions) && body.regions.length > regions.length && unit.plan !== "pro") return json({ ok: false, error: "The free desk follows one region. Pro follows as many as you like." }, 402);
+      const at = nowIso();
+      const ops = [DB.prepare("UPDATE units SET region = ?, updated_at = ? WHERE unit_id = ?").bind(regions.join(","), at, id)];
+      if (unit.plan === "pro" && body.sources !== undefined) {
+        ops.push(DB.prepare("INSERT INTO unit_sources (unit_id, sources, updated_at) VALUES (?, ?, ?) ON CONFLICT(unit_id) DO UPDATE SET sources = excluded.sources, updated_at = excluded.updated_at").bind(id, cleanSources(body.sources).join(","), at));
+      }
+      await DB.batch(ops);
+      const u = await DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(id).first();
+      let added = 0;
+      if (DESKS[u.desk].feed && (await meterTake(DB, `feedfill:${id}`, 3))) added = await deliverOne(env, u, { days: 7 }).catch(() => 0);
+      await audit(DB, "FEED_CHOICE", id, `${regions.join(",")} | ${unit.plan === "pro" ? cleanSources(body.sources).join(",") || "all" : "all"}`);
+      return json({ ok: true, added, unit: unitView(u, { sources: await unitSources(env, u) }), signals: await signalsOf(env, id) });
     }
     case "ai_save": {
       const prov = String(body.provider || "");
@@ -653,12 +668,17 @@ const SAMPLE_COUNTRY = { tender_esg: "KE", customs_ip: "CO", dmc_b2b: "BW" };
 async function sampleData(env, desk) {
   const cc = SAMPLE_COUNTRY[desk];
   let signals = [];
-  if (DESKS[desk].feed === "worldbank") {
-    const notices = await regionNotices(env, SAMPLE_REGION[desk]);
-    signals = notices.slice(0, 15).map((n, i) => ({ id: i + 1, source: "worldbank", title: n.title, org: n.org, country: n.country, kind: [n.kind, n.method].filter(Boolean).join(" · "), deadline: n.deadline, url: n.url, contact: n.contact, notes: "", score: null, score_why: "", next_step: "", status: "new" }));
+  if (DESKS[desk].feed) {
+    // a fair sample: newest notices for the region, taken in turn from each source so every source shows
+    const notices = await regionNotices(env, SAMPLE_REGION[desk], { limit: 200 });
+    const bySource = new Map();
+    for (const n of notices) { if (!bySource.has(n.source)) bySource.set(n.source, []); bySource.get(n.source).push(n); }
+    const mixed = [];
+    for (let i = 0; mixed.length < 15 && i < 15; i++) for (const list of bySource.values()) if (list[i] && mixed.length < 15) mixed.push(list[i]);
+    signals = mixed.map((n, i) => ({ id: i + 1, source: n.source, title: n.title, org: n.org, country: n.country, kind: [n.kind, n.method].filter(Boolean).join(" · "), deadline: n.deadline, url: n.url, contact: n.contact, notes: "", score: null, score_why: "", next_step: "", status: "new" }));
   }
   return {
-    unit: { unit_id: "sample", firm_name: "Sample firm (fictional)", email: "you@yourfirm.example", desk, country_code: cc, country_name: `${REGIONS[SAMPLE_REGION[desk]].label} (sample)`, plan: "free", assets: "", keywords: "", digest_on: false, ai_provider: "", ai_configured: false, feed: Boolean(DESKS[desk].feed) },
+    unit: { unit_id: "sample", firm_name: "Sample firm (fictional)", email: "you@yourfirm.example", desk, country_code: cc, country_name: `${REGIONS[SAMPLE_REGION[desk]].label} (sample)`, regions: [SAMPLE_REGION[desk]], sources: [], max_regions: 1, per_day: FEED.free.per_day, plan: "free", assets: "", keywords: "", digest_on: false, ai_provider: "", ai_configured: false, feed: Boolean(DESKS[desk].feed) },
     signals, calculators: DESKS[desk].calculators, whop_url: "", services: deskServices(env),
   };
 }
@@ -687,7 +707,7 @@ async function route(request, env, ctx) {
     if (path === "/favicon.svg" || path === "/favicon.ico") return new Response(FAVICON_SVG, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
     if (path === "/robots.txt") return text(`User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /os/\nAllow: /\nSitemap: ${publicUrl(env)}/sitemap.xml\n`, 200, { "Cache-Control": "public, max-age=86400" });
     if (path === "/sitemap.xml") {
-      const locs = ["/", "/start", "/guides", "/terms", "/tenders", ...Object.keys(DESKS).flatMap((d) => [`/guides/${d}`, `/sample/${d}`]),
+      const locs = ["/", "/start", "/guides", "/terms", "/tenders", "/sources", ...Object.keys(DESKS).flatMap((d) => [`/guides/${d}`, `/sample/${d}`]),
         ...Object.keys(FREE_PAGES).map((s) => `/free/${s}`), ...Object.values(REGIONS).flatMap((r) => Object.keys(r.countries)).map((cc) => `/tenders/${cc.toLowerCase()}`)];
       return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${locs.map((l) => `<url><loc>${publicUrl(env)}${l}</loc></url>`).join("")}</urlset>`, { headers: { "Content-Type": "application/xml", "Cache-Control": "public, max-age=86400" } });
     }
@@ -718,11 +738,12 @@ async function route(request, env, ctx) {
           if (fp[2]) return new Response(buildPdf(FREE_PAGES[fp[1]].title, [{ p: FREE_PAGES[fp[1]].lead }, ...FREE_PAGES[fp[1]].blocks]), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="DeskOS-${fp[1]}.pdf"`, "Cache-Control": "public, max-age=3600" } });
           return html(freePage(fp[1]), 200, { "Cache-Control": "public, max-age=600" });
         }
-        if (path === "/tenders") return html(tendersIndex(), 200, { "Cache-Control": "public, max-age=600" });
+        if (path === "/tenders") return html(tendersIndex(await harvestCounts(env), await harvestState(env)), 200, { "Cache-Control": "public, max-age=600" });
+        if (path === "/sources") return html(sourcesPage(await harvestCounts(env), await harvestState(env)), 200, { "Cache-Control": "public, max-age=600" });
         const tc = /^\/tenders\/([a-z]{2})$/.exec(path);
         if (tc && regionOf(tc[1].toUpperCase())) {
           const cc = tc[1].toUpperCase();
-          return html(tendersCountry(cc, countryNotices(await regionNotices(env, regionOf(cc)), cc).slice(0, 60)), 200, { "Cache-Control": "public, max-age=1800" });
+          return html(tendersCountry(cc, await countryNotices(env, cc, { limit: 60 }), await harvestState(env)), 200, { "Cache-Control": "public, max-age=1800" });
         }
         if (path === "/tenders/confirm" || path === "/tenders/leave") {
           const em = String(url.searchParams.get("e") || "").trim().toLowerCase().slice(0, 200);
@@ -839,7 +860,7 @@ async function route(request, env, ctx) {
         if (method === "GET" && !dm[2]) {
           if (unit.last_seen.slice(0, 10) !== today()) await env.DB.prepare("UPDATE units SET last_seen = ? WHERE unit_id = ?").bind(nowIso(), unitId).run();
           const key = unit.ai_key_sealed ? await openSecret(env.DESKOS_LICENSE_SECRET, unit.ai_key_sealed) : "";
-          return html(deskPage({ unit: unitView(unit, { hint: maskKey(key) }), signals: await signalsOf(env, unitId), calculators: DESKS[unit.desk].calculators, whop_url: checkoutUrl(env, "pro"), services: deskServices(env) }));
+          return html(deskPage({ unit: unitView(unit, { hint: maskKey(key), sources: await unitSources(env, unit) }), signals: await signalsOf(env, unitId), calculators: DESKS[unit.desk].calculators, whop_url: checkoutUrl(env, "pro"), services: deskServices(env) }));
         }
         if (method === "GET" && dm[2] === "export.csv") {
           if (unit.plan !== "pro") return json({ ok: false, error: "CSV export is a Pro feature." }, 402);

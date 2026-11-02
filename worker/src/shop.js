@@ -1,8 +1,8 @@
 // Shop: what happens after somebody pays (orders, intake, delivery, pack downloads) and the free
 // Monday tender email (double opt-in). Services are delivered by a person; the code only carries
 // the order from payment to delivery and keeps the promise dates visible.
-import { PRODUCTS, REGIONS, countryName, regionOf } from "./catalog.js";
-import { keywordList, regionNotices } from "./feeds.js";
+import { PRODUCTS, REGIONS, SOURCE_COUNT, countryName, regionOf, sourceShort } from "./catalog.js";
+import { countryNotices, keywordList } from "./feeds.js";
 import { audit, clip, hmacHex, isEmail, nowIso, publicUrl, safeEqual } from "./lib.js";
 import * as mail from "./mail.js";
 import { PACK_FILES } from "./packfiles.js";
@@ -130,7 +130,7 @@ export const INTAKE = {
   ],
   memo: [
     { k: "firm", label: "Firm name", req: true },
-    { k: "tender", label: "The tender: link or reference", req: true, hint: "World Bank notice link, portal link, or reference number" },
+    { k: "tender", label: "The tender: link or reference", req: true, hint: "Notice link (World Bank, UN, TED, a national portal) or reference number" },
     { k: "deadline", label: "Submission deadline", hint: "as written in the notice" },
     { k: "firm_profile", label: "About your firm for this tender", area: true, req: true, hint: "turnover, years in business, similar contracts, key experts you would propose" },
     { k: "worry", label: "What worries you most about this one?", area: true },
@@ -217,7 +217,7 @@ export async function subscribe(env, ctx, body) {
   await env.DB.prepare("DELETE FROM mail_suppress WHERE email = ? AND reason = 'unsubscribed'").bind(email).run();
   await mail.sendNow(env, ctx, { to: email, kind: "welcome", ref: "subscribe", subject: `Confirm: open tenders in ${countryName(cc)}, every Monday`, body: [
     "Hello,", "",
-    `Someone (we hope you) asked for a short Monday email with the open World Bank tenders in ${countryName(cc)}.`, "",
+    `Someone (we hope you) asked for a short Monday email with the open tenders in ${countryName(cc)}, gathered from ${SOURCE_COUNT} public sources (World Bank, UN agencies, the EU's TED and national portals).`, "",
     "One click confirms it:", await subLink(env, email, "confirm"), "",
     "If it was not you, ignore this message and nothing more will arrive.", "", "DeskOS"].join("\n") });
   return { ok: true, message: "Almost there: we sent you one email. Click the link inside to confirm." };
@@ -233,10 +233,12 @@ export async function leaveSub(env, email) {
 
 export function weeklyBody(cc, notices, keywords, links) {
   const name = countryName(cc);
-  const lines = [`Good morning,`, "", notices.length === 1 ? `One World Bank tender is open in ${name} this week.` : `${notices.length} World Bank tenders are open in ${name} this week.`];
+  const head = notices.length === 1 ? `One tender is open in ${name} this week.`
+    : notices.length >= 20 ? `Here are the 20 open tenders in ${name} that close soonest this week.` : `${notices.length} tenders are open in ${name} this week.`;
+  const lines = ["Good morning,", "", head];
   if (keywords) lines.push(`(Filtered by your words: ${keywords}.)`);
   lines.push("");
-  for (const n of notices) lines.push(`- ${n.title}${n.deadline ? ` (closes ${n.deadline})` : ""}`, `  ${n.org ? `${n.org}. ` : ""}${n.url}`, "");
+  for (const n of notices) lines.push(`- ${n.title}${n.deadline ? ` (closes ${n.deadline})` : ""}`, `  ${[sourceShort(n.source || "worldbank"), n.org].filter(Boolean).join(" · ")}. ${n.url}`, "");
   lines.push("Before you open one, ask the hard question first: does it deserve your best people? The free scorecard helps:", links.scorecard, "",
     "Want these every morning, filtered for your sectors, with calculators and a place to track them? Your free desk:", links.start, "",
     "---", `You get this because you confirmed the DeskOS Monday email for ${name}. Leave with one click: ${links.leave}`, "DeskOS");
@@ -250,17 +252,13 @@ export async function weeklyDigests(env, opts = {}) {
   if (!mail.mailArmed(env)) return out;
   const since = new Date(Date.now() - 6.5 * 864e5).toISOString();
   const due = (await env.DB.prepare("SELECT * FROM subscribers WHERE status = 'active' AND (last_sent = '' OR last_sent < ?) ORDER BY last_sent, created_at LIMIT ?").bind(since, opts.max || WEEKLY_BATCH).all()).results || [];
-  const byRegion = new Map();
   const base = publicUrl(env);
   for (const s of due) {
-    const reg = regionOf(s.country_code);
-    if (!byRegion.has(reg)) byRegion.set(reg, await regionNotices(env, reg, { fetch: opts.fetch }));
-    const kws = keywordList(s.keywords);
-    const list = byRegion.get(reg).filter((n) => n.cc === s.country_code && (!kws.length || kws.some((k) => `${n.title} ${n.org} ${n.kind} ${n.method}`.toLowerCase().includes(k)))).slice(0, 20);
+    const list = await countryNotices(env, s.country_code, { limit: 20, keywords: s.keywords, fetch: opts.fetch });
     await env.DB.prepare("UPDATE subscribers SET last_sent = ? WHERE email = ?").bind(nowIso(), s.email).run();
     if (!list.length) { out.quiet++; continue; }
     const body = weeklyBody(s.country_code, list, s.keywords, { scorecard: `${base}/files/DeskOS-bid-no-bid-scorecard.xlsx`, start: `${base}/start?desk=tender_esg&country=${s.country_code}`, leave: await subLink(env, s.email, "leave") });
-    const id = await mail.enqueue(env, { to: s.email, subject: `${list.length} open tender${list.length === 1 ? "" : "s"} in ${countryName(s.country_code)} this week`, body, kind: "weekly", ref: "weekly" });
+    const id = await mail.enqueue(env, { to: s.email, subject: `${list.length >= 20 ? "20+" : list.length} open tender${list.length === 1 ? "" : "s"} in ${countryName(s.country_code)} this week`, body, kind: "weekly", ref: "weekly" });
     if (id) out.queued++;
   }
   return out;

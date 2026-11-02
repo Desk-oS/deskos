@@ -1,6 +1,6 @@
 // Outreach: one honest first touch per business found on OpenStreetMap, plus buyer emails.
-import { DESKS, countryName, regionOf } from "./catalog.js";
-import { regionNotices } from "./feeds.js";
+import { DESKS, SOURCE_COUNT, countryName, sourceShort } from "./catalog.js";
+import { countryNotices } from "./feeds.js";
 import { clip, hmacHex, nowIso, publicUrl, today } from "./lib.js";
 import * as mail from "./mail.js";
 
@@ -35,14 +35,14 @@ const CATEGORY_WORDS = {
 };
 
 // The open notices for one country, soonest deadline first (for a personal, checkable first line).
-export function countryNotices(notices, cc) {
+export function openForCountry(notices, cc) {
   const day = new Date().toISOString().slice(0, 10);
   return (notices || []).filter((n) => n.cc === cc && (!n.deadline || n.deadline >= day))
     .sort((x, y) => (x.deadline || "9999").localeCompare(y.deadline || "9999"));
 }
 
 // One personal first touch. Every fact in it is checkable: where we found the firm (OpenStreetMap)
-// and, for tender firms, a real open World Bank notice in their own country that morning.
+// and, for tender firms, a real open tender in their own country that morning, named with its source.
 export function firstTouch(env, lead, notices = []) {
   const desk = DESKS[lead.desk];
   const base = publicUrl(env);
@@ -54,22 +54,23 @@ export function firstTouch(env, lead, notices = []) {
   const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
   const found = `I came across ${name} on OpenStreetMap, listed as ${/^[aeiou]/i.test(what) ? "an" : "a"} ${what}${where ? ` in ${where}` : ""}.`;
   let subject, middle;
-  if (desk.feed === "worldbank") {
-    const open = countryNotices(notices, lead.country_code);
+  if (desk.feed) {
+    const open = openForCountry(notices, lead.country_code);
     if (open.length) {
       const n = open[0];
-      subject = `${name}: ${open.length} open World Bank tender${open.length === 1 ? "" : "s"} in ${country}`;
+      const many = open.length >= 30 ? "30 or more" : String(open.length);
+      subject = `${name}: ${many} open tender${open.length === 1 ? "" : "s"} in ${country} today`;
       middle = [
-        `This morning ${open.length === 1 ? "there is one open World Bank procurement notice" : `there are ${open.length} open World Bank procurement notices`} for ${country}. ${open.length === 1 ? "It" : "The next one to close"}:`,
+        `This morning ${open.length === 1 ? "there is one open public tender" : `there are ${many} open public tenders`} for ${country} across the sources DeskOS reads. ${open.length === 1 ? "It" : "The next one to close"} (${sourceShort(n.source || "worldbank")}):`,
         `"${clip(n.title, 160)}"${n.org ? ` (${clip(n.org, 80)})` : ""}${n.deadline ? `, deadline ${n.deadline}` : ""}`,
         n.url,
         "",
-        "Finding a notice like that with four days to go usually costs a firm its weekend, and its best people their patience. I built DeskOS so it does not have to go that way: a free desk that puts the open notices for your country in one place every morning, beside ten calculators for the sums otherwise done at midnight (" + desk.examples.join(", ") + ").",
+        `Finding a notice like that with four days to go usually costs a firm its weekend, and its best people their patience. I built DeskOS so it does not have to go that way: a free desk that gathers open tenders from ${SOURCE_COUNT} public sources (World Bank, UN agencies, the EU's TED and national portals) into one place every morning, beside ten calculators for the sums otherwise done at midnight (` + desk.examples.join(", ") + ").",
       ];
     } else {
-      subject = `A quieter way to watch World Bank tenders in ${country}`;
+      subject = `A quieter way to watch tenders in ${country}`;
       middle = [
-        `World Bank notices for ${country} come in waves, and the one that fits your firm tends to appear in the week nobody is looking. I built DeskOS to do the looking: a free desk that checks the open notices for your country every morning and keeps them beside ten calculators for tender sums (${desk.examples.join(", ")}).`,
+        `Tenders for ${country} come in waves, and the one that fits your firm tends to appear in the week nobody is looking. I built DeskOS to do the looking: a free desk that reads ${SOURCE_COUNT} public tender sources every morning (World Bank, UN agencies, the EU's TED and national portals) and keeps what is open beside ten calculators for tender sums (${desk.examples.join(", ")}).`,
         "",
         `If you only want to decide faster, the free bid / no-bid scorecard may be the most useful thing in this email: ${base}/files/DeskOS-bid-no-bid-scorecard.xlsx`,
       ];
@@ -114,7 +115,7 @@ export async function queueFirstTouches(env, opts = {}) {
   if (room <= 0) { out.reason = "daily cold cap reached"; return out; }
   const leads = (await env.DB.prepare("SELECT * FROM leads WHERE status = 'new' AND email != '' ORDER BY created_at LIMIT ?").bind(Math.min(room * 2, 30)).all()).results || [];
   const fetcher = opts.fetch || fetch;
-  const byRegion = new Map();
+  const byCountry = new Map();
   for (const l of leads) {
     if (room <= 0) break;
     const to = l.email.toLowerCase();
@@ -129,10 +130,9 @@ export async function queueFirstTouches(env, opts = {}) {
       continue;
     }
     let notices = [];
-    if (DESKS[l.desk] && DESKS[l.desk].feed === "worldbank") {
-      const reg = regionOf(l.country_code);
-      if (!byRegion.has(reg)) byRegion.set(reg, await regionNotices(env, reg, { fetch: opts.fetch }));
-      notices = byRegion.get(reg);
+    if (DESKS[l.desk] && DESKS[l.desk].feed) {
+      if (!byCountry.has(l.country_code)) byCountry.set(l.country_code, await countryNotices(env, l.country_code, { limit: 30, fetch: opts.fetch }));
+      notices = byCountry.get(l.country_code);
     }
     const t = firstTouch(env, l, notices);
     const body = `${t.body}\n\n--\nNot interested? Unsubscribe in one click: ${await unsubscribeUrl(env, to)} (or reply "stop").\nDeskOS · ${postal}`;
@@ -156,8 +156,8 @@ export function supportLine(env) {
 export async function sendDeskLink(env, ctx, unit, link, reason = "new") {
   const desk = DESKS[unit.desk];
   const subject = reason === "new" ? `Your DeskOS desk is ready: ${desk.name}` : "Your DeskOS desk link";
-  const firstStep = desk.feed === "worldbank"
-    ? "A good first five minutes: open the Signals tab and look at what is open in your country today, then put three words that describe your work under Assets and keywords."
+  const firstStep = desk.feed
+    ? "A good first five minutes: open the Signals tab and look at what is open in your region today (your own country comes first), then put three words that describe your work under Assets and keywords."
     : "A good first five minutes: open the Calculators tab and run the one you did by hand most recently, with real numbers. If the answer surprises you, that is the point.";
   const body = [
     `Hello ${unit.firm_name} team,`,

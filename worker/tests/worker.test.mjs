@@ -161,19 +161,20 @@ test("login locks out after the daily failure cap", async () => {
 });
 
 // ------------------------------------------------------------------ desks and the real feed
-test("tender desk gets real World Bank notices at once: own country, open, no awards", async () => {
+test("before any harvest, a tender desk falls back to real World Bank notices: own region, own country first, open, no awards", async () => {
   const r = await adminPost("/api/units/create", { firm_name: "Acme Water Consult", email: "ops@acme.test", desk: "tender_esg", country_code: "KE" });
   const j = await r.json();
   assert.equal(j.ok, true);
-  const sig = env.DB.rows("SELECT * FROM signals WHERE unit_id = ?", j.unit_id);
-  assert.deepEqual(sig.map((s) => s.ext_id), ["OP001"]); // UG is another country (free), OP002 award, OP003 closed
+  const sig = env.DB.rows("SELECT * FROM signals WHERE unit_id = ? ORDER BY id", j.unit_id);
+  assert.deepEqual(sig.map((s) => s.ext_id), ["OP001", "OP004"]); // Kenya first, then Uganda (same region); OP002 award, OP003 closed
   assert.match(sig[0].url, /projects\.worldbank\.org\/.*OP001$/);
-  assert.match(sig[0].contact, /procurement@water\.go\.ke/);
+  assert.equal(sig[0].source, "worldbank");
+  assert.equal(sig[0].contact, ""); // no personal contact details are stored; the notice link has them
   assert.equal(fetchMock.calls.filter((c) => c.url.includes("worldbank")).length, 1);
   // a second desk in the same region today reuses the cache
   await adminPost("/api/units/create", { firm_name: "Beta Eng", email: "b@beta.test", desk: "tender_esg", country_code: "UG" });
   assert.equal(fetchMock.calls.filter((c) => c.url.includes("worldbank")).length, 1);
-  assert.deepEqual(env.DB.rows("SELECT ext_id FROM signals WHERE unit_id LIKE 'tender-%' AND unit_id != ?", j.unit_id).map((x) => x.ext_id), ["OP004"]);
+  assert.deepEqual(env.DB.rows("SELECT ext_id FROM signals WHERE unit_id LIKE 'tender-%' AND unit_id != ? ORDER BY id", j.unit_id).map((x) => x.ext_id), ["OP004", "OP001"]);
 });
 test("customs and DMC desks start empty: nothing invented", async () => {
   for (const desk of ["customs_ip", "dmc_b2b"]) {
@@ -398,8 +399,8 @@ test("tender first touch names a real open notice in the firm's own country; cus
     { ext_id: "D", title: "Closed notice", org: "Org", cc: "KE", deadline: "2000-01-01", url: "https://x/d" },
   ];
   const t = firstTouch(env, lead, notices);
-  assert.match(t.subject, /Eng Co: 2 open World Bank tenders in Kenya/);
-  assert.match(t.body, /there are 2 open World Bank procurement notices for Kenya/);
+  assert.match(t.subject, /Eng Co: 2 open tenders in Kenya today/);
+  assert.match(t.body, /there are 2 open public tenders for Kenya across the sources DeskOS reads\. The next one to close \(World Bank\):/);
   assert.match(t.body, /"Rural water supervision" \(Ministry of Water\), deadline 2099-01-15\nhttps:\/\/x\/b/); // soonest open deadline, own country only
   assert.doesNotMatch(t.body, /Ugandan notice|Closed notice/);
   const quiet = firstTouch(env, lead, []);
@@ -435,7 +436,8 @@ test("daily cycle: one feed request per region, Pro scoring on the buyer's key, 
   assert.equal(out.outreach.reason, "AUTO_OUTREACH is off");
   assert.ok(env.DB.one("SELECT v FROM settings WHERE k = 'last_cycle'"));
   assert.deepEqual(Object.keys(out.pruned).sort(), ["audit", "feed_cache", "meter", "outbox", "outbox_bodies", "webhooks"]);
-  assert.equal(env.DB.rows("SELECT * FROM signals WHERE unit_id = ?", a.unit_id).length, 1);
+  assert.equal(out.feed.mode, "worldbank_fallback");
+  assert.equal(env.DB.rows("SELECT * FROM signals WHERE unit_id = ?", a.unit_id).length, 2); // Kenya + Uganda, both Africa
 });
 test("signal limit prunes feed items, never manual ones", async () => {
   const a = await createUnit(env, { firm_name: "Alpha Co", email: "a@a.test", desk: "tender_esg", country_code: "KE" });

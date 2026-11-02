@@ -8,7 +8,7 @@ Live at **https://deskos.deskos.workers.dev** (one Cloudflare Worker + D1, free 
 | Part | Status |
 |---|---|
 | 30 calculators (10 per desk), browser and Excel | Real formulas, shown beside every result. Estimates, not advice. |
-| Tender desk feed | Real: World Bank procurement notices API, once a day, contract awards and closed notices left out. |
+| Tender desk feed | Real: open notices from 13 public sources (World Bank, UNGM, UNDP, EBRD, TED, Find a Tender, Contracts Finder, eTenders ZA, PPIP Kenya, CanadaBuys, AusTender, GETS NZ, SECOP II Colombia; SAM.gov once `SAM_API_KEY` is set), harvested once a day into D1 by `harvest/harvest.py`. Contract awards and closed notices left out; no personal contact details stored. Users choose regions (free: one; Pro: any) and sources (Pro). If the harvest is over 36 h old the Worker falls back to the live World Bank API. Public list: `/sources`. |
 | Customs and DMC feeds | **None yet.** The desk says so; the owner of the desk logs their own signals. |
 | AI scoring | Only with the buyer's own Gemini / Groq / OpenRouter key, stored encrypted (AES-GCM). DeskOS has no model. |
 | Leads | OpenStreetMap listings only (name, city, email as listed). One hunt per day. |
@@ -24,13 +24,16 @@ worker/
   src/index.js        router, auth, Whop webhook, daily cycle, owner and desk APIs
   src/calc.js         safe expression engine (no eval) shared by Worker and browser
   src/calculators.json the 30 instruments
-  src/feeds.js        World Bank notices        src/hunt.js      OpenStreetMap leads (mirror fallback)
+  src/feeds.js        notice reads, desk delivery, World Bank fallback   src/hunt.js  OpenStreetMap leads
+  src/countries.json  217 economies → 7 regions  src/sources.json  the tender sources (shared with the harvester)
   src/ai.js           BYOK scoring              src/outreach.js  first touches, desk-link mail
   src/mail.js         Gmail SMTP lanes + outbox src/pdf.js       guide PDFs
   src/pages.js        HTML                      src/client.js    browser apps (served via toString)
   schema.sql          idempotent schema         seed-content.sql three honest post drafts
   assets/files/       Excel workbooks (served by Workers static assets)
   tests/              node:test suite on a node:sqlite D1 stand-in, real-browser check, quota measure
+harvest/harvest.py   daily tender harvest (stdlib Python; GitHub Actions harvest.yml, 04:20 UTC)
+harvest/test_harvest.py  offline fixtures for every source parser
 scripts/build_workbooks.py   rebuilds the xlsx files
 docs/OPERATIONS.md   docs/QUOTA.md
 ```

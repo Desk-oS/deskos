@@ -99,10 +99,67 @@ export function deskApp(CALC) {
     if (isNaN(n)) return "";
     return n < 0 ? "closed" : n === 0 ? "today" : n === 1 ? "1 day" : n + " days";
   }
+  // ---- regions and sources (tender desk)
+  function sourceName(id) {
+    if (id === "manual") return "Added by you";
+    var f = (D.sources || []).filter(function (x) { return x[0] === id; })[0];
+    return f ? f[1] : id;
+  }
+  function renderFeed() {
+    var box = document.getElementById("feed-prefs");
+    if (!box) return;
+    clear(box);
+    var pro = D.unit.plan === "pro";
+    var picked = (D.unit.regions || []).slice();
+    var srcs = (D.unit.sources || []).slice();
+    box.appendChild(el("h3", { text: "Regions and sources" }));
+    box.appendChild(el("p", { class: "small muted", text: pro
+      ? "Tick every region you want. Leave all sources ticked to get everything, or untick the ones you do not need. Up to " + D.unit.per_day + " new notices a day."
+      : "The free desk follows one region, with notices from your own country first, from every source. Up to " + D.unit.per_day + " new notices a day. Pro follows as many regions as you like and lets you choose sources." }));
+    var rbox = el("div", { style: "display:flex;flex-wrap:wrap;gap:6px 22px;margin:4px 0" });
+    var inputs = [];
+    (D.regions || []).forEach(function (r) {
+      var inp = el("input", { type: pro ? "checkbox" : "radio", name: "f-region", value: r[0], style: "width:auto" });
+      inp.checked = picked.indexOf(r[0]) >= 0;
+      if (D.sample) inp.disabled = true;
+      inputs.push(inp);
+      rbox.appendChild(el("label", { class: "small", style: "font-weight:normal;white-space:nowrap;margin:0" }, [inp, " " + r[1]]));
+    });
+    box.appendChild(el("div", { class: "small", style: "font-weight:600;margin-top:6px", text: pro ? "Regions" : "Region" }));
+    box.appendChild(rbox);
+    var sinputs = [];
+    if (pro) {
+      var sbox = el("div", { style: "display:flex;flex-wrap:wrap;gap:6px 22px;margin:4px 0" });
+      (D.sources || []).forEach(function (x) {
+        var inp = el("input", { type: "checkbox", value: x[0], style: "width:auto" });
+        inp.checked = !srcs.length || srcs.indexOf(x[0]) >= 0;
+        sinputs.push(inp);
+        sbox.appendChild(el("label", { class: "small", style: "font-weight:normal;white-space:nowrap;margin:0", title: x[2] }, [inp, " " + x[1] + (x[3] ? " (soon)" : "")]));
+      });
+      box.appendChild(el("div", { class: "small", style: "font-weight:600;margin-top:10px", text: "Sources" }));
+      box.appendChild(sbox);
+    } else {
+      box.appendChild(el("p", { class: "small muted", style: "margin-top:8px" }, ["Sources: " + (D.sources || []).filter(function (x) { return !x[3]; }).map(function (x) { return x[1]; }).join(", ") + ". ", el("a", { href: "/sources", target: "_blank", rel: "noopener", text: "What each covers" })]));
+    }
+    if (D.sample) return;
+    box.appendChild(el("button", { class: "btn small", style: "margin-top:10px", text: "Save and fetch", on: { click: function (e) {
+      var regions = inputs.filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
+      if (!regions.length) { toast("Choose at least one region"); return; }
+      var body = { regions: regions };
+      if (pro) body.sources = sinputs.filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
+      if (pro && !body.sources.length) { toast("Keep at least one source ticked"); return; }
+      e.target.disabled = true;
+      api("feed", body).then(function (j) {
+        e.target.disabled = false;
+        D.unit = j.unit; D.signals = j.signals; renderFeed(); renderSignals();
+        toast(j.added ? "Saved. " + j.added + " new notice" + (j.added === 1 ? "" : "s") + " added" : "Saved. New notices arrive with the next daily read");
+      }).catch(function (er) { e.target.disabled = false; fail(er); });
+    } } }));
+  }
   function renderSignals() {
     var box = clear(document.getElementById("signals"));
     var list = D.signals || [];
-    if (!list.length) { box.appendChild(el("p", { class: "muted", text: D.unit.feed ? "No open notices yet for your area. New ones are checked once a day." : "No signals yet. Add the first one with \"Add a signal\"." })); return; }
+    if (!list.length) { box.appendChild(el("p", { class: "muted", text: D.unit.feed ? "No open notices yet for your regions. New ones are read once a day; you can add regions above." : "No signals yet. Add the first one with \"Add a signal\"." })); return; }
     var tb = el("tbody");
     list.forEach(function (s) {
       var sel = el("select", { "aria-label": "Status", on: { change: function () { api("signal_status", { id: s.id, status: sel.value }).then(function () { s.status = sel.value; toast("Saved"); }).catch(fail); } } },
@@ -113,7 +170,7 @@ export function deskApp(CALC) {
         : el("div", {}, [el("span", { class: "score " + (s.score >= 60 ? "hi" : "lo"), text: String(s.score) }), el("div", { class: "small", text: s.score_why }), s.next_step ? el("div", { class: "small muted", text: "Next: " + s.next_step }) : null]);
       var del = s.source === "manual" ? el("button", { class: "btn small alt", text: "Delete", on: { click: function () { if (!confirm("Delete this signal?")) return; api("signal_delete", { id: s.id }).then(function () { D.signals = D.signals.filter(function (x) { return x.id !== s.id; }); renderSignals(); }).catch(fail); } } }) : null;
       tb.appendChild(el("tr", {}, [
-        el("td", {}, [title, el("div", { class: "small muted", text: [s.org, s.kind].filter(Boolean).join(" · ") }), s.contact ? el("div", { class: "small", text: "Contact in notice: " + s.contact }) : null, s.notes ? el("div", { class: "small", text: s.notes }) : null]),
+        el("td", {}, [title, el("div", { class: "small muted", text: [sourceName(s.source), s.org, s.kind].filter(Boolean).join(" · ") }), s.contact ? el("div", { class: "small", text: "Contact in notice: " + s.contact }) : null, s.notes ? el("div", { class: "small", text: s.notes }) : null]),
         el("td", { text: s.country || "" }),
         el("td", {}, [el("div", { text: s.deadline || "" }), el("div", { class: "small muted", text: daysLeft(s.deadline) })]),
         el("td", {}, [scoreCell]),
@@ -246,7 +303,7 @@ export function deskApp(CALC) {
     box.appendChild(el("button", { class: "btn alt", text: "Send me a fresh link", on: { click: function () { if (!confirm("The current link will stop working. Continue?")) return; api("relink").then(function (j) { toast(j.message); }).catch(fail); } } }));
   }
 
-  renderSignalTools(); renderSignals(); renderCalcs(); renderProfile(); renderAi(); renderPlan();
+  renderFeed(); renderSignalTools(); renderSignals(); renderCalcs(); renderProfile(); renderAi(); renderPlan();
 }
 
 export function consoleApp() {
@@ -287,9 +344,14 @@ export function consoleApp() {
         pane.appendChild(el("div", { class: "grid" }, [
           card("Desks", [kv(j.desks)]), card("Leads", [kv(j.leads)]), card("Mail today", [kv(j.mail_today)]), card("Today's meters", [kv(j.meters)]),
         ]));
-        pane.appendChild(card("Daily cycle", [el("p", { class: "small muted", text: "Runs by itself at 05:00 UTC: World Bank notices, Pro scoring and digests, one OpenStreetMap hunt, first touches (if AUTO_OUTREACH is on), licence expiry, clean-up." }),
+        pane.appendChild(card("Daily cycle", [el("p", { class: "small muted", text: "Runs by itself at 05:00 UTC, after the 04:20 UTC tender harvest: new notices into desks (World Bank fallback if the harvest is late), Pro scoring and digests, one OpenStreetMap hunt, first touches (if AUTO_OUTREACH is on), licence expiry, clean-up." }),
           el("p", { class: "small", text: "Last run: " + (j.last_cycle || "never") }),
           el("button", { class: "btn small", text: "Run it now", on: { click: function (e) { e.target.disabled = true; api("cycle", {}).then(function (r) { toast("Done: " + JSON.stringify(r.result).slice(0, 300)); views.overview(); }).catch(function (er) { e.target.disabled = false; fail(er); }); } } })]));
+        var h = j.harvest || { sources: [] };
+        pane.appendChild(card("Tender harvest", [
+          el("p", { class: "small" + (h.fresh ? "" : " bad"), text: h.at ? ("Last harvest " + h.at.replace("T", " ").slice(0, 16) + " UTC (" + h.age_hours + " h ago): " + h.total + " open notices stored, " + h.pruned + " closed ones pruned." + (h.fresh ? "" : " Older than 36 h: desks use the World Bank fallback until the next harvest.")) : "No harvest yet. GitHub Actions runs harvest.yml daily at 04:20 UTC; desks use the World Bank fallback until then." }),
+          table(["Source", "Status", "Last success", "Fetched", "New", "Open now", "Error"], h.sources.map(function (x) { return el("tr", {}, [el("td", { text: x.name }), el("td", { class: x.status === "ok" ? "" : "bad", text: x.status }), el("td", { class: "small", text: (x.last_ok || "").replace("T", " ").slice(0, 16) }), el("td", { text: String(x.fetched) }), el("td", { text: String(x.added) }), el("td", { text: String(x.open) }), el("td", { class: "small", text: x.error })]); })),
+        ]));
         pane.appendChild(card("Recent activity", [table(["When", "Event", "Desk", "Detail"], (j.audit || []).map(function (a) { return el("tr", {}, [el("td", { class: "small", text: a.at.slice(0, 16).replace("T", " ") }), el("td", { text: a.event }), el("td", { class: "small", text: a.unit_id }), el("td", { class: "small", text: a.detail })]); }))]));
       });
     },

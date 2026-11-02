@@ -1,0 +1,1304 @@
+[
+{
+"cc": "AF",
+"iso3": "AFG",
+"name": "Afghanistan",
+"region": "SOUTH_ASIA"
+},
+{
+"cc": "AL",
+"iso3": "ALB",
+"name": "Albania",
+"region": "EUROPE"
+},
+{
+"cc": "DZ",
+"iso3": "DZA",
+"name": "Algeria",
+"region": "MENA"
+},
+{
+"cc": "AS",
+"iso3": "ASM",
+"name": "American Samoa",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "AD",
+"iso3": "AND",
+"name": "Andorra",
+"region": "EUROPE"
+},
+{
+"cc": "AO",
+"iso3": "AGO",
+"name": "Angola",
+"region": "AFRICA"
+},
+{
+"cc": "AG",
+"iso3": "ATG",
+"name": "Antigua and Barbuda",
+"region": "LATAM"
+},
+{
+"cc": "AR",
+"iso3": "ARG",
+"name": "Argentina",
+"region": "LATAM"
+},
+{
+"cc": "AM",
+"iso3": "ARM",
+"name": "Armenia",
+"region": "EUROPE"
+},
+{
+"cc": "AW",
+"iso3": "ABW",
+"name": "Aruba",
+"region": "LATAM"
+},
+{
+"cc": "AU",
+"iso3": "AUS",
+"name": "Australia",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "AT",
+"iso3": "AUT",
+"name": "Austria",
+"region": "EUROPE"
+},
+{
+"cc": "AZ",
+"iso3": "AZE",
+"name": "Azerbaijan",
+"region": "EUROPE"
+},
+{
+"cc": "BH",
+"iso3": "BHR",
+"name": "Bahrain",
+"region": "MENA"
+},
+{
+"cc": "BD",
+"iso3": "BGD",
+"name": "Bangladesh",
+"region": "SOUTH_ASIA"
+},
+{
+"cc": "BB",
+"iso3": "BRB",
+"name": "Barbados",
+"region": "LATAM"
+},
+{
+"cc": "BY",
+"iso3": "BLR",
+"name": "Belarus",
+"region": "EUROPE"
+},
+{
+"cc": "BE",
+"iso3": "BEL",
+"name": "Belgium",
+"region": "EUROPE"
+},
+{
+"cc": "BZ",
+"iso3": "BLZ",
+"name": "Belize",
+"region": "LATAM"
+},
+{
+"cc": "BJ",
+"iso3": "BEN",
+"name": "Benin",
+"region": "AFRICA"
+},
+{
+"cc": "BM",
+"iso3": "BMU",
+"name": "Bermuda",
+"region": "NORTH_AMERICA"
+},
+{
+"cc": "BT",
+"iso3": "BTN",
+"name": "Bhutan",
+"region": "SOUTH_ASIA"
+},
+{
+"cc": "BO",
+"iso3": "BOL",
+"name": "Bolivia",
+"region": "LATAM"
+},
+{
+"cc": "BA",
+"iso3": "BIH",
+"name": "Bosnia and Herzegovina",
+"region": "EUROPE"
+},
+{
+"cc": "BW",
+"iso3": "BWA",
+"name": "Botswana",
+"region": "AFRICA"
+},
+{
+"cc": "BR",
+"iso3": "BRA",
+"name": "Brazil",
+"region": "LATAM"
+},
+{
+"cc": "VG",
+"iso3": "VGB",
+"name": "British Virgin Islands",
+"region": "LATAM"
+},
+{
+"cc": "BN",
+"iso3": "BRN",
+"name": "Brunei",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "BG",
+"iso3": "BGR",
+"name": "Bulgaria",
+"region": "EUROPE"
+},
+{
+"cc": "BF",
+"iso3": "BFA",
+"name": "Burkina Faso",
+"region": "AFRICA"
+},
+{
+"cc": "BI",
+"iso3": "BDI",
+"name": "Burundi",
+"region": "AFRICA"
+},
+{
+"cc": "CV",
+"iso3": "CPV",
+"name": "Cabo Verde",
+"region": "AFRICA"
+},
+{
+"cc": "KH",
+"iso3": "KHM",
+"name": "Cambodia",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "CM",
+"iso3": "CMR",
+"name": "Cameroon",
+"region": "AFRICA"
+},
+{
+"cc": "CA",
+"iso3": "CAN",
+"name": "Canada",
+"region": "NORTH_AMERICA"
+},
+{
+"cc": "KY",
+"iso3": "CYM",
+"name": "Cayman Islands",
+"region": "LATAM"
+},
+{
+"cc": "CF",
+"iso3": "CAF",
+"name": "Central African Republic",
+"region": "AFRICA"
+},
+{
+"cc": "TD",
+"iso3": "TCD",
+"name": "Chad",
+"region": "AFRICA"
+},
+{
+"cc": "CL",
+"iso3": "CHL",
+"name": "Chile",
+"region": "LATAM"
+},
+{
+"cc": "CN",
+"iso3": "CHN",
+"name": "China",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "CO",
+"iso3": "COL",
+"name": "Colombia",
+"region": "LATAM"
+},
+{
+"cc": "KM",
+"iso3": "COM",
+"name": "Comoros",
+"region": "AFRICA"
+},
+{
+"cc": "CR",
+"iso3": "CRI",
+"name": "Costa Rica",
+"region": "LATAM"
+},
+{
+"cc": "HR",
+"iso3": "HRV",
+"name": "Croatia",
+"region": "EUROPE"
+},
+{
+"cc": "CU",
+"iso3": "CUB",
+"name": "Cuba",
+"region": "LATAM"
+},
+{
+"cc": "CW",
+"iso3": "CUW",
+"name": "Curaçao",
+"region": "LATAM"
+},
+{
+"cc": "CY",
+"iso3": "CYP",
+"name": "Cyprus",
+"region": "EUROPE"
+},
+{
+"cc": "CZ",
+"iso3": "CZE",
+"name": "Czechia",
+"region": "EUROPE"
+},
+{
+"cc": "CI",
+"iso3": "CIV",
+"name": "Côte d'Ivoire",
+"region": "AFRICA"
+},
+{
+"cc": "CD",
+"iso3": "COD",
+"name": "DR Congo",
+"region": "AFRICA"
+},
+{
+"cc": "DK",
+"iso3": "DNK",
+"name": "Denmark",
+"region": "EUROPE"
+},
+{
+"cc": "DJ",
+"iso3": "DJI",
+"name": "Djibouti",
+"region": "MENA"
+},
+{
+"cc": "DM",
+"iso3": "DMA",
+"name": "Dominica",
+"region": "LATAM"
+},
+{
+"cc": "DO",
+"iso3": "DOM",
+"name": "Dominican Republic",
+"region": "LATAM"
+},
+{
+"cc": "EC",
+"iso3": "ECU",
+"name": "Ecuador",
+"region": "LATAM"
+},
+{
+"cc": "EG",
+"iso3": "EGY",
+"name": "Egypt",
+"region": "MENA"
+},
+{
+"cc": "SV",
+"iso3": "SLV",
+"name": "El Salvador",
+"region": "LATAM"
+},
+{
+"cc": "GQ",
+"iso3": "GNQ",
+"name": "Equatorial Guinea",
+"region": "AFRICA"
+},
+{
+"cc": "ER",
+"iso3": "ERI",
+"name": "Eritrea",
+"region": "AFRICA"
+},
+{
+"cc": "EE",
+"iso3": "EST",
+"name": "Estonia",
+"region": "EUROPE"
+},
+{
+"cc": "SZ",
+"iso3": "SWZ",
+"name": "Eswatini",
+"region": "AFRICA"
+},
+{
+"cc": "ET",
+"iso3": "ETH",
+"name": "Ethiopia",
+"region": "AFRICA"
+},
+{
+"cc": "FO",
+"iso3": "FRO",
+"name": "Faroe Islands",
+"region": "EUROPE"
+},
+{
+"cc": "FJ",
+"iso3": "FJI",
+"name": "Fiji",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "FI",
+"iso3": "FIN",
+"name": "Finland",
+"region": "EUROPE"
+},
+{
+"cc": "FR",
+"iso3": "FRA",
+"name": "France",
+"region": "EUROPE"
+},
+{
+"cc": "PF",
+"iso3": "PYF",
+"name": "French Polynesia",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "GA",
+"iso3": "GAB",
+"name": "Gabon",
+"region": "AFRICA"
+},
+{
+"cc": "GE",
+"iso3": "GEO",
+"name": "Georgia",
+"region": "EUROPE"
+},
+{
+"cc": "DE",
+"iso3": "DEU",
+"name": "Germany",
+"region": "EUROPE"
+},
+{
+"cc": "GH",
+"iso3": "GHA",
+"name": "Ghana",
+"region": "AFRICA"
+},
+{
+"cc": "GI",
+"iso3": "GIB",
+"name": "Gibraltar",
+"region": "EUROPE"
+},
+{
+"cc": "GR",
+"iso3": "GRC",
+"name": "Greece",
+"region": "EUROPE"
+},
+{
+"cc": "GL",
+"iso3": "GRL",
+"name": "Greenland",
+"region": "EUROPE"
+},
+{
+"cc": "GD",
+"iso3": "GRD",
+"name": "Grenada",
+"region": "LATAM"
+},
+{
+"cc": "GU",
+"iso3": "GUM",
+"name": "Guam",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "GT",
+"iso3": "GTM",
+"name": "Guatemala",
+"region": "LATAM"
+},
+{
+"cc": "GN",
+"iso3": "GIN",
+"name": "Guinea",
+"region": "AFRICA"
+},
+{
+"cc": "GW",
+"iso3": "GNB",
+"name": "Guinea-Bissau",
+"region": "AFRICA"
+},
+{
+"cc": "GY",
+"iso3": "GUY",
+"name": "Guyana",
+"region": "LATAM"
+},
+{
+"cc": "HT",
+"iso3": "HTI",
+"name": "Haiti",
+"region": "LATAM"
+},
+{
+"cc": "HN",
+"iso3": "HND",
+"name": "Honduras",
+"region": "LATAM"
+},
+{
+"cc": "HK",
+"iso3": "HKG",
+"name": "Hong Kong SAR",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "HU",
+"iso3": "HUN",
+"name": "Hungary",
+"region": "EUROPE"
+},
+{
+"cc": "IS",
+"iso3": "ISL",
+"name": "Iceland",
+"region": "EUROPE"
+},
+{
+"cc": "IN",
+"iso3": "IND",
+"name": "India",
+"region": "SOUTH_ASIA"
+},
+{
+"cc": "ID",
+"iso3": "IDN",
+"name": "Indonesia",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "IR",
+"iso3": "IRN",
+"name": "Iran",
+"region": "MENA"
+},
+{
+"cc": "IQ",
+"iso3": "IRQ",
+"name": "Iraq",
+"region": "MENA"
+},
+{
+"cc": "IE",
+"iso3": "IRL",
+"name": "Ireland",
+"region": "EUROPE"
+},
+{
+"cc": "IM",
+"iso3": "IMN",
+"name": "Isle of Man",
+"region": "EUROPE"
+},
+{
+"cc": "IL",
+"iso3": "ISR",
+"name": "Israel",
+"region": "MENA"
+},
+{
+"cc": "IT",
+"iso3": "ITA",
+"name": "Italy",
+"region": "EUROPE"
+},
+{
+"cc": "JM",
+"iso3": "JAM",
+"name": "Jamaica",
+"region": "LATAM"
+},
+{
+"cc": "JP",
+"iso3": "JPN",
+"name": "Japan",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "JO",
+"iso3": "JOR",
+"name": "Jordan",
+"region": "MENA"
+},
+{
+"cc": "KZ",
+"iso3": "KAZ",
+"name": "Kazakhstan",
+"region": "EUROPE"
+},
+{
+"cc": "KE",
+"iso3": "KEN",
+"name": "Kenya",
+"region": "AFRICA"
+},
+{
+"cc": "KI",
+"iso3": "KIR",
+"name": "Kiribati",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "XK",
+"iso3": "XKX",
+"name": "Kosovo",
+"region": "EUROPE"
+},
+{
+"cc": "KW",
+"iso3": "KWT",
+"name": "Kuwait",
+"region": "MENA"
+},
+{
+"cc": "KG",
+"iso3": "KGZ",
+"name": "Kyrgyzstan",
+"region": "EUROPE"
+},
+{
+"cc": "LA",
+"iso3": "LAO",
+"name": "Laos",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "LV",
+"iso3": "LVA",
+"name": "Latvia",
+"region": "EUROPE"
+},
+{
+"cc": "LB",
+"iso3": "LBN",
+"name": "Lebanon",
+"region": "MENA"
+},
+{
+"cc": "LS",
+"iso3": "LSO",
+"name": "Lesotho",
+"region": "AFRICA"
+},
+{
+"cc": "LR",
+"iso3": "LBR",
+"name": "Liberia",
+"region": "AFRICA"
+},
+{
+"cc": "LY",
+"iso3": "LBY",
+"name": "Libya",
+"region": "MENA"
+},
+{
+"cc": "LI",
+"iso3": "LIE",
+"name": "Liechtenstein",
+"region": "EUROPE"
+},
+{
+"cc": "LT",
+"iso3": "LTU",
+"name": "Lithuania",
+"region": "EUROPE"
+},
+{
+"cc": "LU",
+"iso3": "LUX",
+"name": "Luxembourg",
+"region": "EUROPE"
+},
+{
+"cc": "MO",
+"iso3": "MAC",
+"name": "Macao SAR",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "MG",
+"iso3": "MDG",
+"name": "Madagascar",
+"region": "AFRICA"
+},
+{
+"cc": "MW",
+"iso3": "MWI",
+"name": "Malawi",
+"region": "AFRICA"
+},
+{
+"cc": "MY",
+"iso3": "MYS",
+"name": "Malaysia",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "MV",
+"iso3": "MDV",
+"name": "Maldives",
+"region": "SOUTH_ASIA"
+},
+{
+"cc": "ML",
+"iso3": "MLI",
+"name": "Mali",
+"region": "AFRICA"
+},
+{
+"cc": "MT",
+"iso3": "MLT",
+"name": "Malta",
+"region": "EUROPE"
+},
+{
+"cc": "MH",
+"iso3": "MHL",
+"name": "Marshall Islands",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "MR",
+"iso3": "MRT",
+"name": "Mauritania",
+"region": "AFRICA"
+},
+{
+"cc": "MU",
+"iso3": "MUS",
+"name": "Mauritius",
+"region": "AFRICA"
+},
+{
+"cc": "MX",
+"iso3": "MEX",
+"name": "Mexico",
+"region": "LATAM"
+},
+{
+"cc": "FM",
+"iso3": "FSM",
+"name": "Micronesia",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "MD",
+"iso3": "MDA",
+"name": "Moldova",
+"region": "EUROPE"
+},
+{
+"cc": "MC",
+"iso3": "MCO",
+"name": "Monaco",
+"region": "EUROPE"
+},
+{
+"cc": "MN",
+"iso3": "MNG",
+"name": "Mongolia",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "ME",
+"iso3": "MNE",
+"name": "Montenegro",
+"region": "EUROPE"
+},
+{
+"cc": "MA",
+"iso3": "MAR",
+"name": "Morocco",
+"region": "MENA"
+},
+{
+"cc": "MZ",
+"iso3": "MOZ",
+"name": "Mozambique",
+"region": "AFRICA"
+},
+{
+"cc": "MM",
+"iso3": "MMR",
+"name": "Myanmar",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "NA",
+"iso3": "NAM",
+"name": "Namibia",
+"region": "AFRICA"
+},
+{
+"cc": "NR",
+"iso3": "NRU",
+"name": "Naoero",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "NP",
+"iso3": "NPL",
+"name": "Nepal",
+"region": "SOUTH_ASIA"
+},
+{
+"cc": "NL",
+"iso3": "NLD",
+"name": "Netherlands",
+"region": "EUROPE"
+},
+{
+"cc": "NC",
+"iso3": "NCL",
+"name": "New Caledonia",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "NZ",
+"iso3": "NZL",
+"name": "New Zealand",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "NI",
+"iso3": "NIC",
+"name": "Nicaragua",
+"region": "LATAM"
+},
+{
+"cc": "NE",
+"iso3": "NER",
+"name": "Niger",
+"region": "AFRICA"
+},
+{
+"cc": "NG",
+"iso3": "NGA",
+"name": "Nigeria",
+"region": "AFRICA"
+},
+{
+"cc": "KP",
+"iso3": "PRK",
+"name": "North Korea",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "MK",
+"iso3": "MKD",
+"name": "North Macedonia",
+"region": "EUROPE"
+},
+{
+"cc": "MP",
+"iso3": "MNP",
+"name": "Northern Mariana Islands",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "NO",
+"iso3": "NOR",
+"name": "Norway",
+"region": "EUROPE"
+},
+{
+"cc": "OM",
+"iso3": "OMN",
+"name": "Oman",
+"region": "MENA"
+},
+{
+"cc": "PK",
+"iso3": "PAK",
+"name": "Pakistan",
+"region": "SOUTH_ASIA"
+},
+{
+"cc": "PW",
+"iso3": "PLW",
+"name": "Palau",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "PS",
+"iso3": "PSE",
+"name": "Palestine",
+"region": "MENA"
+},
+{
+"cc": "PA",
+"iso3": "PAN",
+"name": "Panama",
+"region": "LATAM"
+},
+{
+"cc": "PG",
+"iso3": "PNG",
+"name": "Papua New Guinea",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "PY",
+"iso3": "PRY",
+"name": "Paraguay",
+"region": "LATAM"
+},
+{
+"cc": "PE",
+"iso3": "PER",
+"name": "Peru",
+"region": "LATAM"
+},
+{
+"cc": "PH",
+"iso3": "PHL",
+"name": "Philippines",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "PL",
+"iso3": "POL",
+"name": "Poland",
+"region": "EUROPE"
+},
+{
+"cc": "PT",
+"iso3": "PRT",
+"name": "Portugal",
+"region": "EUROPE"
+},
+{
+"cc": "PR",
+"iso3": "PRI",
+"name": "Puerto Rico (US)",
+"region": "LATAM"
+},
+{
+"cc": "QA",
+"iso3": "QAT",
+"name": "Qatar",
+"region": "MENA"
+},
+{
+"cc": "CG",
+"iso3": "COG",
+"name": "Republic of the Congo",
+"region": "AFRICA"
+},
+{
+"cc": "RO",
+"iso3": "ROU",
+"name": "Romania",
+"region": "EUROPE"
+},
+{
+"cc": "RU",
+"iso3": "RUS",
+"name": "Russia",
+"region": "EUROPE"
+},
+{
+"cc": "RW",
+"iso3": "RWA",
+"name": "Rwanda",
+"region": "AFRICA"
+},
+{
+"cc": "WS",
+"iso3": "WSM",
+"name": "Samoa",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "SM",
+"iso3": "SMR",
+"name": "San Marino",
+"region": "EUROPE"
+},
+{
+"cc": "SA",
+"iso3": "SAU",
+"name": "Saudi Arabia",
+"region": "MENA"
+},
+{
+"cc": "SN",
+"iso3": "SEN",
+"name": "Senegal",
+"region": "AFRICA"
+},
+{
+"cc": "RS",
+"iso3": "SRB",
+"name": "Serbia",
+"region": "EUROPE"
+},
+{
+"cc": "SC",
+"iso3": "SYC",
+"name": "Seychelles",
+"region": "AFRICA"
+},
+{
+"cc": "SL",
+"iso3": "SLE",
+"name": "Sierra Leone",
+"region": "AFRICA"
+},
+{
+"cc": "SG",
+"iso3": "SGP",
+"name": "Singapore",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "SX",
+"iso3": "SXM",
+"name": "Sint Maarten",
+"region": "LATAM"
+},
+{
+"cc": "SK",
+"iso3": "SVK",
+"name": "Slovakia",
+"region": "EUROPE"
+},
+{
+"cc": "SI",
+"iso3": "SVN",
+"name": "Slovenia",
+"region": "EUROPE"
+},
+{
+"cc": "SB",
+"iso3": "SLB",
+"name": "Solomon Islands",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "SO",
+"iso3": "SOM",
+"name": "Somalia",
+"region": "AFRICA"
+},
+{
+"cc": "ZA",
+"iso3": "ZAF",
+"name": "South Africa",
+"region": "AFRICA"
+},
+{
+"cc": "KR",
+"iso3": "KOR",
+"name": "South Korea",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "SS",
+"iso3": "SSD",
+"name": "South Sudan",
+"region": "AFRICA"
+},
+{
+"cc": "ES",
+"iso3": "ESP",
+"name": "Spain",
+"region": "EUROPE"
+},
+{
+"cc": "LK",
+"iso3": "LKA",
+"name": "Sri Lanka",
+"region": "SOUTH_ASIA"
+},
+{
+"cc": "KN",
+"iso3": "KNA",
+"name": "St Kitts and Nevis",
+"region": "LATAM"
+},
+{
+"cc": "LC",
+"iso3": "LCA",
+"name": "St Lucia",
+"region": "LATAM"
+},
+{
+"cc": "MF",
+"iso3": "MAF",
+"name": "St Martin (French part)",
+"region": "LATAM"
+},
+{
+"cc": "VC",
+"iso3": "VCT",
+"name": "St Vincent and the Grenadines",
+"region": "LATAM"
+},
+{
+"cc": "SD",
+"iso3": "SDN",
+"name": "Sudan",
+"region": "AFRICA"
+},
+{
+"cc": "SR",
+"iso3": "SUR",
+"name": "Suriname",
+"region": "LATAM"
+},
+{
+"cc": "SE",
+"iso3": "SWE",
+"name": "Sweden",
+"region": "EUROPE"
+},
+{
+"cc": "CH",
+"iso3": "CHE",
+"name": "Switzerland",
+"region": "EUROPE"
+},
+{
+"cc": "SY",
+"iso3": "SYR",
+"name": "Syria",
+"region": "MENA"
+},
+{
+"cc": "ST",
+"iso3": "STP",
+"name": "São Tomé and Príncipe",
+"region": "AFRICA"
+},
+{
+"cc": "TW",
+"iso3": "TWN",
+"name": "Taiwan",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "TJ",
+"iso3": "TJK",
+"name": "Tajikistan",
+"region": "EUROPE"
+},
+{
+"cc": "TZ",
+"iso3": "TZA",
+"name": "Tanzania",
+"region": "AFRICA"
+},
+{
+"cc": "TH",
+"iso3": "THA",
+"name": "Thailand",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "BS",
+"iso3": "BHS",
+"name": "The Bahamas",
+"region": "LATAM"
+},
+{
+"cc": "GM",
+"iso3": "GMB",
+"name": "The Gambia",
+"region": "AFRICA"
+},
+{
+"cc": "TL",
+"iso3": "TLS",
+"name": "Timor-Leste",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "TG",
+"iso3": "TGO",
+"name": "Togo",
+"region": "AFRICA"
+},
+{
+"cc": "TO",
+"iso3": "TON",
+"name": "Tonga",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "TT",
+"iso3": "TTO",
+"name": "Trinidad and Tobago",
+"region": "LATAM"
+},
+{
+"cc": "TN",
+"iso3": "TUN",
+"name": "Tunisia",
+"region": "MENA"
+},
+{
+"cc": "TM",
+"iso3": "TKM",
+"name": "Turkmenistan",
+"region": "EUROPE"
+},
+{
+"cc": "TC",
+"iso3": "TCA",
+"name": "Turks and Caicos Islands",
+"region": "LATAM"
+},
+{
+"cc": "TV",
+"iso3": "TUV",
+"name": "Tuvalu",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "TR",
+"iso3": "TUR",
+"name": "Türkiye",
+"region": "EUROPE"
+},
+{
+"cc": "VI",
+"iso3": "VIR",
+"name": "US Virgin Islands",
+"region": "LATAM"
+},
+{
+"cc": "UG",
+"iso3": "UGA",
+"name": "Uganda",
+"region": "AFRICA"
+},
+{
+"cc": "UA",
+"iso3": "UKR",
+"name": "Ukraine",
+"region": "EUROPE"
+},
+{
+"cc": "AE",
+"iso3": "ARE",
+"name": "United Arab Emirates",
+"region": "MENA"
+},
+{
+"cc": "GB",
+"iso3": "GBR",
+"name": "United Kingdom",
+"region": "EUROPE"
+},
+{
+"cc": "US",
+"iso3": "USA",
+"name": "United States",
+"region": "NORTH_AMERICA"
+},
+{
+"cc": "UY",
+"iso3": "URY",
+"name": "Uruguay",
+"region": "LATAM"
+},
+{
+"cc": "UZ",
+"iso3": "UZB",
+"name": "Uzbekistan",
+"region": "EUROPE"
+},
+{
+"cc": "VU",
+"iso3": "VUT",
+"name": "Vanuatu",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "VE",
+"iso3": "VEN",
+"name": "Venezuela",
+"region": "LATAM"
+},
+{
+"cc": "VN",
+"iso3": "VNM",
+"name": "Vietnam",
+"region": "EAST_ASIA_PACIFIC"
+},
+{
+"cc": "YE",
+"iso3": "YEM",
+"name": "Yemen",
+"region": "MENA"
+},
+{
+"cc": "ZM",
+"iso3": "ZMB",
+"name": "Zambia",
+"region": "AFRICA"
+},
+{
+"cc": "ZW",
+"iso3": "ZWE",
+"name": "Zimbabwe",
+"region": "AFRICA"
+}
+]

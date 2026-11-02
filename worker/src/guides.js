@@ -1,5 +1,5 @@
 // Customer guide content, one per desk. Rendered as HTML (/guides/<desk>) and PDF (/guides/<desk>.pdf).
-import { AI_PROVIDERS, DESKS, PLANS, PRODUCTS, SIGNAL_LIMIT } from "./catalog.js";
+import { AI_PROVIDERS, DESKS, FEED, LIVE_SOURCES, PLANS, PRODUCTS, SIGNAL_LIMIT } from "./catalog.js";
 
 export function guideTitle(deskId) {
   return `DeskOS guide: ${DESKS[deskId].name}`;
@@ -23,10 +23,13 @@ export function guideBlocks(deskId, env = {}) {
 
   b.push({ h: "3. Signals" });
   b.push({ p: d.feed_note });
-  if (d.feed === "worldbank") {
-    b.push({ li: "Each notice links to its page on the World Bank site, with the procuring organisation, deadline and the contact listed in the notice." });
-    b.push({ li: "Notices with a deadline that has passed are not added. Contract awards are not added." });
+  if (d.feed) {
+    b.push({ li: `Sources: ${LIVE_SOURCES.map((x) => x.name).join("; ")}. The full list, what each covers and what is not covered yet: /sources.` });
+    b.push({ li: "Each notice shows its source and links to the original notice page, with the buyer, the deadline and the documents." });
+    b.push({ li: "Choose regions at the top of the Signals tab. The free desk follows one region, your own country first; Pro follows as many regions as you like and lets you untick sources you do not need. \"Multi-country and global\" is for programmes that cover several countries." });
+    b.push({ li: `New notices arrive once a day: up to ${FEED.free.per_day} a day on the free desk and ${FEED.pro.per_day} on Pro, newest first. Notices whose deadline has passed and contract awards are never added.` });
     b.push({ li: "On Pro, put keywords in Assets and keywords (for example: solar, water, ESIA, supervision) and only notices that mention one of them are added." });
+    b.push({ li: "Some sources publish in their own language (SECOP II in Colombia is in Spanish; TED titles are in English)." });
   }
   b.push({ li: "Add your own signals with \"Add a signal\": a title, the organisation, a deadline, a link and notes." });
   b.push({ li: `Free desks keep up to ${SIGNAL_LIMIT.free} signals; Pro keeps up to ${SIGNAL_LIMIT.pro}. The oldest feed items are removed first; items you added yourself are never removed automatically.` });
