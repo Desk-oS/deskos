@@ -29,7 +29,7 @@ head_sampling_rate = 1
 [vars]
 PUBLIC_URL = "https://deskos.deskos.workers.dev"
 MAILBOXES = '[{"id":"gm1","host":"smtp.gmail.com","fromName":"DeskOS","cold":12,"transactional":40,"hourly":10}]'
-AUTO_OUTREACH = "on"
+AUTO_OUTREACH = "off"   # 2026-11-02 owner: Gmail outreach off in every business (transactional mail stays)
 AUTO_HUNT = "on"
 COLD_DAILY = "12"
 SENDER_NAME = "Courage Garikai"
