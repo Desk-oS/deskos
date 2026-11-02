@@ -3,6 +3,7 @@ Run: python3 -m unittest discover -s harvest   (stdlib only, no network)."""
 import datetime as dt
 import io
 import json
+import os
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -165,6 +166,44 @@ class Parsers(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["cc"], "ZA")
 
+    def test_za_timeouts_skip_the_day_and_newest_day_comes_first(self):
+        calls = []
+
+        def resp(u, k):
+            calls.append(u)
+            if len(calls) == 2:
+                raise TimeoutError("timed out")
+            return {"releases": [{"ocid": f"ocds-za-{len(calls)}", "tender": {"id": "T", "status": "active", "title": "Road",
+                                                                             "tenderPeriod": {"endDate": FUT}}}]}
+        http, hj = fake_http([("etenders.gov.za", resp)])
+        since = (dt.date.fromisoformat(TODAY) - dt.timedelta(days=2)).isoformat()
+        with mock.patch.object(h, "http_json", hj):
+            rows = h.src_za_etenders(since)
+        self.assertIn(f"dateFrom={TODAY}", calls[0])
+        self.assertEqual((len(calls), len(rows)), (3, 2))
+
+    def test_kenya_keeps_what_arrived_within_the_time_budget(self):
+        page = {"data": [{"id": 1, "title": "Borehole", "close_at": FUT, "pe": {"name": "KWA"}}], "next_page_url": "more"}
+        http, hj = fake_http([("tenders.go.ke", page)])
+        with mock.patch.object(h, "http_json", hj), mock.patch.object(h, "SLOW_BUDGET", -1), mock.patch.object(h.time, "sleep", lambda s: None):
+            self.assertEqual(len(h.src_ke_ppip(TODAY)), 1)  # first page read, budget spent, stop
+
+    def test_kenya_keeps_read_pages_when_rate_limited(self):
+        def resp(u, k):
+            if "page=2" in u:
+                raise h.urllib.error.HTTPError(u, 429, "Too Many Requests", {}, None)
+            return {"data": [{"id": 1, "title": "Borehole", "close_at": FUT}], "next_page_url": "more"}
+        http, hj = fake_http([("tenders.go.ke", resp)])
+        with mock.patch.object(h, "http_json", hj), mock.patch.object(h.time, "sleep", lambda s: None):
+            self.assertEqual(len(h.src_ke_ppip(TODAY)), 1)
+
+        def first_429(u, k):
+            raise h.urllib.error.HTTPError(u, 429, "Too Many Requests", {}, None)
+        http, hj = fake_http([("tenders.go.ke", first_429)])
+        with mock.patch.object(h, "http_json", hj):
+            with self.assertRaises(h.urllib.error.HTTPError):
+                h.src_ke_ppip(TODAY)  # nothing read at all: that is a real failure
+
     def test_kenya_never_stores_officer_details(self):
         payload = {"data": [{"id": 77, "title": "Borehole drilling", "pe": {"name": "Kenya Water Agency"}, "procurement_category_id": 2,
                              "tender_ref": "KWA/2026/1", "close_at": FUT + " 10:00:00", "published_at": TODAY,
@@ -252,6 +291,37 @@ class Writer(unittest.TestCase):
         self.assertIn("ungm         error", out.getvalue())
         with mock.patch.dict(h.ADAPTERS, {k: bad for k in h.ADAPTERS}), redirect_stdout(io.StringIO()):
             self.assertEqual(h.main(["--dry-run"]), 1)  # only when nothing at all succeeds
+
+
+class PartialRun(unittest.TestCase):
+    def test_only_run_keeps_other_sources_in_the_summary(self):
+        written = {}
+
+        class FakeD1:
+            def __init__(self, *a):
+                pass
+
+            def q(self, sql, params=None):
+                if sql.startswith("SELECT v FROM settings WHERE k = 'harvest_last'"):
+                    prev = {"sources": [{"source": "worldbank", "status": "ok"}, {"source": "ke_ppip", "status": "error"}]}
+                    return [{"results": [{"v": json.dumps(prev)}]}]
+                if sql.startswith("SELECT COUNT(*)"):
+                    return [{"results": [{"n": 1}]}]
+                if "harvest_last" in sql and params:
+                    written["last"] = json.loads(params[0])
+                return [{"results": [], "meta": {"changes": 1}}]
+
+            def changes(self, res):
+                return sum(int((r.get("meta") or {}).get("changes") or 0) for r in res)
+
+        row = h.notice("ke_ppip", "1", "Borehole", cc="KE", url="https://tenders.go.ke/tenders/1", deadline=FUT)
+        env = {"CLOUDFLARE_ACCOUNT_ID": "a", "CLOUDFLARE_API_TOKEN": "t"}
+        with mock.patch.object(h, "D1", FakeD1), mock.patch.dict(h.ADAPTERS, {"ke_ppip": lambda since: [row]}), \
+                mock.patch.dict(os.environ, env), mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(h.main(["--only", "ke_ppip"]), 0)
+        got = {r["source"]: r["status"] for r in written["last"]["sources"]}
+        self.assertEqual(got, {"worldbank": "ok", "ke_ppip": "ok"})
+        self.assertEqual([r["source"] for r in written["last"]["sources"]], ["worldbank", "ke_ppip"])
 
 
 if __name__ == "__main__":

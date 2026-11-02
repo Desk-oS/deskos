@@ -15,6 +15,7 @@ Standard library only (no pip install on the runner).
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import csv
 import datetime as dt
 import html
@@ -39,6 +40,8 @@ D1_DB = os.getenv("DESKOS_D1_ID", "7a5aa3d0-2dc3-43a3-bf51-aa030f187caf")
 UA_BOT = "DeskOS/1.2 (+https://deskos.deskos.workers.dev/sources)"
 UA_WEB = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36 DeskOS/1.2"
 TIMEOUT = 60
+SLOW_BUDGET = 150  # seconds a slow national portal may take before we keep what arrived
+WORKERS = 4  # sources fetched at the same time (each source still pages one request at a time)
 # Most rows any one source may add in a run. TED publishes ~1,100 service and works notices a day;
 # everything else is far below its cap. The caps keep D1 writes inside DeskOS's quota share.
 CAPS = {"ted": 1400, "uk_cf": 400, "co_secop": 300, "ungm": 300, "undp": 600, "nz_gets": 500}
@@ -191,6 +194,7 @@ def http(url, *, data=None, headers=None, ua=UA_BOT, opener=None, timeout=TIMEOU
                 return r.read()
         except urllib.error.HTTPError as e:
             last = e
+            e.close()  # .code stays readable; avoids an unclosed-response warning at exit
             if e.code < 500 and e.code != 429:
                 raise
         except Exception as e:  # timeouts, resets
@@ -418,15 +422,18 @@ def src_za_etenders(since):
     # One day per request: the API answers 500 on long ranges.
     out = []
     d0, d1 = dt.date.fromisoformat(since), dt.date.fromisoformat(today())
-    day = d0
+    days = [d1 - dt.timedelta(days=i) for i in range((d1 - d0).days + 1)]  # newest first: a cut-off run keeps the freshest
     bad = []
-    while day <= d1:
+    t0 = time.time()
+    for day in days:
+        if time.time() - t0 > SLOW_BUDGET:  # slow from some networks: keep what arrived in time
+            break
         nxt = day + dt.timedelta(days=1)
         for page in range(1, 10):
             try:
-                d = http_json(f"https://ocds-api.etenders.gov.za/api/OCDSReleases?PageNumber={page}&PageSize=100&dateFrom={day.isoformat()}&dateTo={nxt.isoformat()}", tries=1)
-            except urllib.error.HTTPError as e:  # some days answer 500; skip that day, keep the rest
-                bad.append(f"{day.isoformat()}:{e.code}")
+                d = http_json(f"https://ocds-api.etenders.gov.za/api/OCDSReleases?PageNumber={page}&PageSize=100&dateFrom={day.isoformat()}&dateTo={nxt.isoformat()}", tries=1, timeout=40)
+            except Exception as e:  # some days answer 500 or time out; skip that day, keep the rest
+                bad.append(f"{day.isoformat()}:{getattr(e, 'code', type(e).__name__)}")
                 break
             rels = d.get("releases") or []
             for rel in rels:
@@ -437,7 +444,6 @@ def src_za_etenders(since):
                 out.append(_ocds_notice("za_etenders", {**rel, "id": rel.get("ocid")}, f"https://www.etenders.gov.za/Home/opportunities?id={urllib.parse.quote(str(tid))}", "ZA"))
             if len(rels) < 100:
                 break
-        day = nxt
     if bad and not out:
         raise RuntimeError("eTenders API failed for " + ", ".join(bad[:5]))
     return out
@@ -446,10 +452,18 @@ def src_za_etenders(since):
 def src_ke_ppip(since):
     out = []
     cats = {1: "Goods", 2: "Works", 3: "Services", 4: "Consultancy"}
+    t0 = time.time()
     for page in range(1, 12):
         if page > 1:
-            time.sleep(1.0)  # the portal rate-limits quick paging
-        d = http_json(f"https://tenders.go.ke/api/active-tenders?page={page}&perpage=100", tries=3)
+            if time.time() - t0 > SLOW_BUDGET:
+                break
+            time.sleep(2.0)  # the portal rate-limits quick paging
+        try:
+            d = http_json(f"https://tenders.go.ke/api/active-tenders?page={page}&perpage=100", tries=2, timeout=40)
+        except urllib.error.HTTPError as e:
+            if e.code == 429 and out:  # rate-limited part way: keep the pages already read
+                break
+            raise
         for n in d.get("data") or []:
             pe = (n.get("pe") or {}).get("name") or ((n.get("created_by") or {}).get("pe") or {}).get("name") or ""
             # Only public tender fields are kept. The API also returns officers' personal details; DeskOS never stores them.
@@ -610,14 +624,24 @@ def main(argv=None):
         db = D1(acc, tok)
     added_at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     report, dump, failed = [], [], 0
-    for s in SOURCES:
-        sid = s["id"]
-        if only and sid not in only:
-            continue
+    todo = [s["id"] for s in SOURCES if not only or s["id"] in only]
+
+    def fetch(sid):
         t0 = time.time()
+        try:
+            return ADAPTERS[sid](since), None, time.time() - t0
+        except Exception as e:  # handed to the writer below
+            return None, e, time.time() - t0
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        futures = {sid: pool.submit(fetch, sid) for sid in todo}
+    for sid in todo:
+        rows, exc, took = futures[sid].result()
+        t0 = time.time() - took
         status, err, fetched, new = "ok", "", 0, 0
         try:
-            rows = ADAPTERS[sid](since)
+            if exc:
+                raise exc
             fetched = len(rows)
             seen, uniq = set(), []
             for r in rows:
@@ -655,8 +679,18 @@ def main(argv=None):
                     counts[k][r[k]] = counts[k].get(r[k], 0) + r["n"]
         db.q("INSERT INTO settings (k, v, updated_at) VALUES ('harvest_counts', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at",
              [json.dumps(counts, separators=(",", ":")), added_at])
+        full = report
+        if only:  # a partial run keeps the last result of every source it did not touch
+            try:
+                prev = json.loads(db.q("SELECT v FROM settings WHERE k = 'harvest_last'")[0]["results"][0]["v"])
+                ran = {r["source"] for r in report}
+                full = [r for r in prev.get("sources", []) if r.get("source") not in ran] + report
+                order = {x["id"]: i for i, x in enumerate(SOURCES)}
+                full.sort(key=lambda r: order.get(r.get("source"), 99))
+            except (IndexError, KeyError, TypeError, ValueError):
+                pass
         db.q("INSERT INTO settings (k, v, updated_at) VALUES ('harvest_last', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at",
-             [json.dumps({"at": added_at, "total": total, "pruned": pr, "sources": report}), added_at])
+             [json.dumps({"at": added_at, "total": total, "pruned": pr, "sources": full}), added_at])
         print(f"pruned={pr} open notices stored={total}")
     if a.dump:
         Path(a.dump).write_text(json.dumps(dump, ensure_ascii=False, indent=0), encoding="utf-8")
