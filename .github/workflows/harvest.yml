@@ -40,6 +40,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }   # coincurve ships wheels for 3.12; the runner's default 3.14 would build from source
       - name: Install press libraries (Nostr signing and relays)
         run: python3 -m pip install -q --disable-pip-version-check coincurve==21.0.0 websockets==15.0.1
       - name: Harvester and press tests (offline)
