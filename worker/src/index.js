@@ -312,8 +312,8 @@ export async function dailyCycle(env, opts = {}) {
       await audit(env.DB, "AUTO_HUNT", "", `${desk} ${cc}: ${out.hunt.ok ? `found ${out.hunt.found}, new ${out.hunt.added}, with email ${out.hunt.with_email}` : out.hunt.error}`);
     }
   }
-  // 6. first touches (only when AUTO_OUTREACH=on, a lane is armed and POSTAL_ADDRESS is set)
-  out.outreach = await queueFirstTouches(env, { fetch: fetcher });
+  // 6. outreach (v2) is queued in small batches on the 20-minute tick (D1 calls per invocation stay small)
+  out.outreach = { reason: String(env.AUTO_OUTREACH || "off") === "on" ? "queued 3 at a time on the 20-minute tick (ramp 10/25/50 a day)" : "AUTO_OUTREACH is off" };
   // 7. lapsed Pro back to free (Whop renewals extend licence_expires)
   const exp = await env.DB.prepare("UPDATE units SET plan = 'free', updated_at = ? WHERE plan = 'pro' AND licence_expires != '' AND licence_expires < ?").bind(nowIso(), nowIso()).run();
   out.expired = Number((exp.meta && exp.meta.changes) || 0);
@@ -910,11 +910,23 @@ async function scheduled(event, env, ctx) {
       ctx.waitUntil(dailyCycle(env).then((r) => console.log("daily", JSON.stringify(r).slice(0, 1500))).catch((er) => console.error("daily", er && er.stack)));
       return;
     }
-    ctx.waitUntil(mail.processOutbox(env, mailOpts(env)).catch((er) => console.error("mail", er && er.message)));
-    // outreach v2: once an hour, read replies and bounces (read-only IMAP); a real reply gets the links in-thread
-    if (new Date(event.scheduledTime || Date.now()).getUTCMinutes() < 20 && String(env.AUTO_OUTREACH || "off") === "on") {
-      ctx.waitUntil(checkReplies(env).then((r) => { if (r.replies || r.stops || r.bounced || r.errors.length) console.log("replies", JSON.stringify(r)); }).catch((er) => console.error("replies", er && er.message)));
-    }
+    // 20-minute tick, one kind of work per slot so every invocation stays small (free plan):
+    //   :00 read replies + bounces (read-only IMAP; a real reply gets the links in-thread), then send up to 4
+    //   :20 queue up to 3 outreach emails (T2/T3 owed first, then T1s, within the day's ramp)
+    //   :40 send up to 10
+    const slot = Math.floor(new Date(event.scheduledTime || Date.now()).getUTCMinutes() / 20);
+    const on = String(env.AUTO_OUTREACH || "off") === "on";
+    ctx.waitUntil((async () => {
+      if (slot === 0 && on) {
+        const r = await checkReplies(env).catch((er) => ({ errors: [er && er.message] }));
+        if (r.replies || r.stops || r.bounced || (r.errors && r.errors.length)) console.log("replies", JSON.stringify(r));
+      }
+      if (slot === 1) {
+        if (on) console.log("outreach", JSON.stringify(await queueFirstTouches(env, { max: 3 })).slice(0, 600));
+        return;
+      }
+      await mail.processOutbox(env, { ...mailOpts(env), max: slot === 0 ? 4 : 10 });
+    })().catch((er) => console.error("tick", er && er.message)));
 }
 
 async function unsubscribe(env, url) {

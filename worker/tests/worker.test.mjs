@@ -518,6 +518,23 @@ test("v2 replies: stop is honoured, a real reply gets the links in-thread, out-o
   assert.match(sent[0].mime, /In-Reply-To: <a@gmail\.test>/);
   assert.doesNotMatch(sent[0].mime, /List-Unsubscribe/); // an answer, not cold mail
 });
+test("v2 cron slots: :20 queues (max 3), :40 sends, :00 reads replies then sends", async () => {
+  for (let i = 0; i < 5; i++) env.DB.db.exec(`INSERT INTO leads (lead_id, name, email, desk, country_code, source, status, created_at, updated_at) VALUES ('s${i}', 'Firm ${i}', 'a@f${i}.test', 'customs_ip', 'KE', 'osm', 'new', '${iso()}', '${iso()}')`);
+  const sent = armMail(env);
+  env.AUTO_OUTREACH = "on"; env.POSTAL_ADDRESS = "PO Box 1, Harare, Zimbabwe";
+  const run = async (min) => { const c = ctx(); await worker.scheduled({ cron: "*/20 * * * *", scheduledTime: Date.parse(`2026-11-20T10:${min}:00Z`) }, env, c); await c.done(); };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ Answer: [{ type: 15 }] }), { headers: { "content-type": "application/json" } });
+  try {
+    await run("20");
+    assert.equal(env.DB.one("SELECT COUNT(*) AS n FROM outbox WHERE kind = 'first'").n, 3);
+    assert.equal(sent.length, 0); // the queue slot sends nothing
+    await run("40");
+    assert.equal(sent.length, 3);
+    env.DB.db.exec("UPDATE outbox SET lane = NULL"); // no rows to check: the :00 slot still drains the outbox
+    await run("00");
+  } finally { globalThis.fetch = realFetch; }
+});
 test("v2 reply parsing: own words only, never the quoted footer", () => {
   assert.equal(ownWords("Yes please\n\nOn Tue, 4 Nov 2026, DeskOS <a@b.c> wrote:\n> Reply \"stop\""), "Yes please");
   assert.equal(isStop(ownWords("Great, send it\n> Not interested? Reply \"stop\" and I will not write again.")), false);
