@@ -322,7 +322,11 @@ export async function processOutbox(e, opts = {}) {
         await e.DB.prepare(`UPDATE outbox SET status = ?, error = ?${err.permanent ? ", sent_at = ?" : ""} WHERE id = ?`)
           .bind(...[giveUp ? "failed" : "queued", err.message.slice(0, 300)].concat(err.permanent ? [new Date().toISOString()] : [], [row.id])).run();
         if (giveUp) failed++;
-        if (err.failure === "recipient") await e.DB.prepare("INSERT OR IGNORE INTO mail_suppress (email, reason, at) VALUES (?, 'bounced', ?)").bind(row.to_email, new Date().toISOString()).run();
+        if (err.failure === "recipient") {
+          // a full / temporarily refusing mailbox is not a bounce (owner 2026-11-04)
+          const soft = /\b(5\.2\.2|4\.\d\.\d+)\b|mailbox (is )?full|over (the )?quota|quota exceeded|insufficient (storage|space)|temporar/i.test(String(err.message || ""));
+          await e.DB.prepare("INSERT OR IGNORE INTO mail_suppress (email, reason, at) VALUES (?, ?, ?)").bind(row.to_email, soft ? "undeliverable" : "bounced", new Date().toISOString()).run();
+        }
         if (err.failure === "auth" || err.failure === "policy") {
           lc.dead = true;
           const st = err.failure === "auth"

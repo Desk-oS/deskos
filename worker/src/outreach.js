@@ -8,6 +8,7 @@ import { countryNotices } from "./feeds.js";
 import { clip, hmacHex, nowIso, publicUrl } from "./lib.js";
 import * as mail from "./mail.js";
 import { ImapSession, imapDate, quote } from "./imap.js";
+import { classifyInbound, isStop as _sharedIsStop } from "./inbound.js";
 
 export async function isBlocked(db, email) {
   const em = String(email || "").trim().toLowerCase();
@@ -263,14 +264,15 @@ export function ownWords(text) {
   }
   return out.join("\n").trim().slice(0, 800);
 }
-export const isStop = (w) => /^\W*(stop|unsubscribe|remove|no|nope)\b/i.test(w)
-  || /\b(unsubscribe|remove me|take me off|not interested|no,? thanks|no thank you|stop (emailing|writing|contacting|sending)|do not (email|contact|write)|don'?t (email|contact|write))\b/i.test(w);
-export const isAutoReply = (w) => /\b(out of (the )?office|automatic reply|auto-?reply|autoreply|away from (the |my )?(office|desk)|on (annual |parental |maternity )?leave|currently away|limited access to (my )?e-?mail)\b/i.test(w);
+// shared rules (inbound.js); names kept for callers
+// { isStop as _isStop } from "./inbound.js";
+export const isStop = (w) => _sharedIsStop(w);
+export const isAutoReply = (w) => classifyInbound({ text: w }).kind === "auto";
 
 export async function checkReplies(env, opts = {}) {
   const open = opts.open || ((o) => ImapSession.open(o));
   const now = opts.now || Date.now();
-  const out = { checked: 0, replies: 0, linked: 0, stops: 0, bounced: 0, errors: [] };
+  const out = { checked: 0, replies: 0, linked: 0, stops: 0, bounced: 0, undeliverable: 0, errors: [] };
   const since = new Date(now - 30 * DAY).toISOString();
   for (const lane of mail.lanes(env)) {
     const rows = (await env.DB.prepare(`SELECT l.lead_id, l.email, l.status, l.name, l.desk, l.country_code, MIN(o.sent_at) AS first_at,
@@ -290,12 +292,24 @@ export async function checkReplies(env, opts = {}) {
         const uids = await imap.uidSearch(`SINCE ${sinceD} FROM ${quote(r.email)}`);
         if (!uids.length) continue;
         const msg = (await imap.fetchText(uids.slice(-1), 6000))[0];
-        const words = ownWords(decodeBody(msg ? msg.text : ""));
-        if (words && isAutoReply(words) && !isStop(words)) continue; // out-of-office: the sequence carries on
+        const text = decodeBody(msg ? msg.text : "");
+        const words = ownWords(text);
+        // Owner 2026-11-04: full / unavailable / unmonitored / left is a delivery problem, never a stop.
+        const kind = classifyInbound({ from: r.email, text }).kind;
+        if (kind === "auto") continue; // out-of-office: the sequence carries on
         replied.add(r.email.toLowerCase());
         const at = nowIso();
+        if (kind === "soft" || kind === "gone") {
+          out.undeliverable++;
+          await env.DB.batch([
+            env.DB.prepare("INSERT OR IGNORE INTO mail_suppress (email, reason, at) VALUES (?, 'undeliverable', ?)").bind(r.email.toLowerCase(), at),
+            env.DB.prepare("UPDATE leads SET status = 'undeliverable', note = ?, updated_at = ? WHERE lead_id = ?").bind(clip(words || kind, 200), at, r.lead_id),
+            env.DB.prepare("UPDATE outbox SET status = 'failed', error = 'undeliverable' WHERE ref = ? AND status = 'queued'").bind(r.lead_id),
+          ]);
+          continue;
+        }
         await env.DB.prepare("UPDATE outbox SET status = 'failed', error = 'replied' WHERE ref = ? AND status = 'queued' AND kind IN ('first','follow','nudge')").bind(r.lead_id).run();
-        if (words && isStop(words)) {
+        if (kind === "stop") {
           out.stops++;
           await env.DB.batch([
             env.DB.prepare("INSERT OR IGNORE INTO dnc (entry, reason, created_at) VALUES (?, 'reply_stop', ?)").bind(r.email.toLowerCase(), at),
@@ -316,17 +330,20 @@ export async function checkReplies(env, opts = {}) {
         await env.DB.prepare("UPDATE leads SET status = 'replied', note = ?, updated_at = ? WHERE lead_id = ?").bind(clip(words || "(reply could not be read: answer it from Gmail)", 200), at, r.lead_id).run();
         await audit(env, "REPLY", `${r.email} via ${lane.user}${linked ? " (links sent automatically)" : ""}: ${clip(words, 160)}`);
       }
-      const bUids = (await imap.uidSearch(`SINCE ${sinceD} FROM "mailer-daemon"`)).slice(-15);
+      const bUids = (await imap.uidSearch(`SINCE ${sinceD} OR FROM "mailer-daemon" FROM "postmaster"`)).slice(-15);
       if (bUids.length) {
-        const texts = (await imap.fetchText(bUids, 3000)).map((m) => decodeBody(m.text).toLowerCase()).join("\n");
+        const reports = (await imap.fetchText(bUids, 3000)).map((m) => { const t = decodeBody(m.text); return { t: t.toLowerCase(), kind: classifyInbound({ from: "mailer-daemon@report", text: t }).kind }; });
         for (const r of rows) {
           const em = r.email.toLowerCase();
-          if (replied.has(em) || !texts.includes(em)) continue;
-          out.bounced++;
+          const hit = replied.has(em) ? null : reports.find((x) => x.t.includes(em));
+          if (!hit) continue;
+          // only a rejected address is a bounce; a full / temporarily refusing / closed inbox ends quietly and counts as nothing
+          const hard = hit.kind === "bounce";
+          if (hard) out.bounced++; else out.undeliverable++;
           await env.DB.batch([
-            env.DB.prepare("INSERT OR IGNORE INTO mail_suppress (email, reason, at) VALUES (?, 'bounced', ?)").bind(em, nowIso()),
-            env.DB.prepare("UPDATE leads SET status = 'bounced', updated_at = ? WHERE lead_id = ?").bind(nowIso(), r.lead_id),
-            env.DB.prepare("UPDATE outbox SET status = 'failed', error = 'bounced' WHERE ref = ? AND status = 'queued'").bind(r.lead_id),
+            env.DB.prepare("INSERT OR IGNORE INTO mail_suppress (email, reason, at) VALUES (?, ?, ?)").bind(em, hard ? "bounced" : "undeliverable", nowIso()),
+            env.DB.prepare("UPDATE leads SET status = ?, updated_at = ? WHERE lead_id = ?").bind(hard ? "bounced" : "undeliverable", nowIso(), r.lead_id),
+            env.DB.prepare("UPDATE outbox SET status = 'failed', error = ? WHERE ref = ? AND status = 'queued'").bind(hard ? "bounced" : "undeliverable", r.lead_id),
           ]);
         }
       }
