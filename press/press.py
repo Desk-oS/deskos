@@ -381,6 +381,15 @@ def pub_pinterest(item, text):
     if not board:
         raise WaitingError("the Pinterest account has no board yet: create one board on Pinterest, then refresh the channel in Buffer")
     img = env("DESKOS_PIN_IMAGE") or f"{SITE}/press/pin-{item.get('card', 1)}.png"
+    try:
+        return _pin(ch, board, img, item, text)
+    except RailError as e:
+        if "board not found" in str(e).lower():  # Buffer only knows the boards it saw when the channel was last connected
+            raise WaitingError("Buffer cannot see the Tender Intelligence board yet: in Buffer, refresh (or reconnect) the Pinterest channel; it posts on the next run") from e
+        raise
+
+
+def _pin(ch, board, img, item, text):
     return buffer_post({"channelId": ch["id"], "text": text, "mode": "shareNow", "schedulingType": "automatic",
                         "assets": [{"image": {"url": img}}], "metadata": {"pinterest": {"boardServiceId": board, "title": item["title"][:100], "url": item["url"]}}})
 

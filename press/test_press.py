@@ -236,6 +236,20 @@ class NewRails(unittest.TestCase):
         for n in (1, 2, 3):  # the cards the pins point at ship with the Worker
             self.assertTrue((Path(__file__).resolve().parent.parent / "worker" / "assets" / "press" / f"pin-{n}.png").is_file())
 
+    def test_pinterest_board_unknown_to_buffer_waits_with_the_fix_instead_of_failing_every_day(self):
+        def fake_http(method, url, data=None, headers=None, **kw):
+            q = data["query"]
+            if "organizations" in q:
+                return 200, {"data": {"account": {"organizations": [{"id": "o1"}]}}}
+            if "channels(" in q:
+                return 200, {"data": {"channels": [{"id": "pin1", "service": "pinterest", "name": "deskos0871", "isDisconnected": False}]}}
+            return 200, {"data": {"createPost": {"__typename": "InvalidInputError", "message": "Failed to create post: Board not found"}}}
+        it = {"id": "x", "headline": "H", "body": "B.", "url": f"{p.SITE}/tenders", "title": "T", "card": 1}
+        p._BUF.clear()
+        with mock.patch.object(p, "http", fake_http), mock.patch.dict(os.environ, {"DESKOS_BUFFER_KEY": "k"}):
+            with self.assertRaisesRegex(p.WaitingError, "refresh"):
+                p.pub_pinterest(it, "text")
+
     def test_blogger_queues_an_escaped_html_post_in_the_outbox_and_reports_a_failed_send_next_run(self):
         db = FakeD1()
         keys = {"DESKOS_BLOGGER_EMAIL": "me.secret@blogger.com"}
