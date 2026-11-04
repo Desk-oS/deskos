@@ -5,6 +5,8 @@
 // Daily cap (T1+T2+T3) ramps 10 -> 25 -> 50 from 5 Nov 2026; the brake pauses new T1s on bounces > 5% or stops > 3%.
 import { DESKS, SOURCE_COUNT, countryName, sourceShort } from "./catalog.js";
 import { countryNotices } from "./feeds.js";
+import { buildPdf } from "./pdf.js";
+import { FREE_PAGES } from "./free.js";
 import { clip, hmacHex, nowIso, publicUrl } from "./lib.js";
 import * as mail from "./mail.js";
 import { ImapSession, imapDate, quote } from "./imap.js";
@@ -23,7 +25,7 @@ export async function unsubscribeUrl(env, email) {
   return `${publicUrl(env)}/unsubscribe?e=${encodeURIComponent(em)}&t=${t}`;
 }
 
-export const mailOpts = (env) => ({ isBlocked: (to) => isBlocked(env.DB, to), unsubscribeUrl: (to) => unsubscribeUrl(env, to) });
+export const mailOpts = (env) => ({ isBlocked: (to) => isBlocked(env.DB, to), unsubscribeUrl: (to) => unsubscribeUrl(env, to), attachmentsFor: (row) => followAttachments(env, row) });
 
 export async function domainHasMx(domain, fetcher = fetch) {
   try {
@@ -139,12 +141,51 @@ export function linkReply(env, lead, subject) {
   return { subject: reSubject(subject), body: ["Thank you for writing back. Here is everything:", "", ...leadLinks(env, lead), "",
     "If anything is unclear, just reply here and I will help.", "", sender, "DeskOS"].join("\n") };
 }
-export function followUp(env, lead, subject) {
+// T2 (day 7): a gift first. Tender desks get their country's open tenders (real rows from the morning harvest,
+// soonest deadline first, each with its source) plus the readiness checklist; the others get their cheat sheet.
+const freeFor = (lead) => (DESKS[lead.desk] && DESKS[lead.desk].feed ? "tender-checklist" : lead.desk === "customs_ip" ? "landed-cost" : "safari-margin");
+export function followUp(env, lead, subject, openCount = 0) {
   const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
-  return { subject: reSubject(subject), body: [`Hello again ${clip(lead.name, 80)} team,`, "",
-    "In case it is easier to simply look, here is the link I mentioned. It is free and needs no card:", "", ...leadLinks(env, lead), "",
-    sender, "DeskOS"].join("\n") };
+  const name = clip(lead.name, 80);
+  const country = countryName(lead.country_code);
+  const feed = DESKS[lead.desk] && DESKS[lead.desk].feed;
+  const fp = FREE_PAGES[freeFor(lead)];
+  const gift = feed && openCount > 0
+    ? [`I would rather give than ask twice, so I made you something. Attached is a short PDF: the ${openCount >= 15 ? "15 soonest-closing" : openCount === 1 ? "one" : String(openCount)} public tender${openCount === 1 ? "" : "s"} open for ${country} this week across the sources DeskOS reads, soonest deadline first, each with its source, followed by the readiness checklist we keep for the week the right one appears.`,
+      "", "If even one line on it is work your firm could win, that is a weekend given back. The desk keeps a list like this fresh for you every morning, beside the calculators for the sums that otherwise get done at midnight:"]
+    : feed
+      ? ["I would rather give than ask twice, so I made you something. Attached is the tender readiness checklist: what to have in one folder before the right notice appears, so the first hour goes on deciding, not searching for a tax certificate.",
+        "", "And when that notice does appear, the desk is where you would see it first:"]
+      : [`I would rather give than ask twice, so attached is the ${fp.title.toLowerCase()}. ${fp.lead}`,
+        "", "If it helps, the desk does those sums for you, with the formula shown each time:"];
+  return { subject: reSubject(subject), body: [`Hello again ${name} team,`, "", ...gift, "", ...leadLinks(env, lead), "",
+    "It is free and needs no card.", "", sender, "DeskOS"].join("\n") };
 }
+
+/** processOutbox hook: the PDF for a queued T2 (built at send time, so the tender list is that morning's). */
+export async function followAttachments(env, row) {
+  if (row.kind !== "follow" || !row.ref) return [];
+  const lead = await env.DB.prepare("SELECT * FROM leads WHERE lead_id = ?").bind(row.ref).first();
+  if (!lead) return [];
+  const day = new Date().toISOString().slice(0, 10);
+  const fp = FREE_PAGES[freeFor(lead)];
+  const sheet = [{ p: fp.lead }, ...fp.blocks];
+  if (DESKS[lead.desk] && DESKS[lead.desk].feed) {
+    const country = countryName(lead.country_code);
+    const open = (await countryNotices(env, lead.country_code, { limit: 15, fallback: false })).filter((n) => n.title);
+    const list = open.length
+      ? open.map((n) => ({ li: `${clip(n.title, 200)}${n.org ? ` (${clip(n.org, 90)})` : ""}. ${n.deadline ? `Deadline ${n.deadline}` : "Deadline in the notice"}. Source: ${sourceShort(n.source || "worldbank")}.` }))
+      : [{ p: `No open notices for ${country} were listed in the sources DeskOS reads this morning. Tenders come in waves; the checklist below is what to have ready for the next one.` }];
+    const blocks = [
+      { p: `Made for ${clip(lead.name, 80)}, ${day}. Public notices from the sources DeskOS reads (World Bank, UN agencies, the EU's TED and national portals), soonest deadline first. Always confirm the details in the notice itself.` },
+      { h: `Open tenders for ${country}` }, ...list,
+      { h: fp.title }, ...sheet,
+    ];
+    return [{ filename: `DeskOS-${country.replace(/[^A-Za-z]+/g, "-")}-open-tenders-${day}.pdf`, content: buildPdf(`Open tenders for ${country}`, blocks) }];
+  }
+  return [{ filename: `DeskOS-${freeFor(lead)}.pdf`, content: buildPdf(fp.title, sheet) }];
+}
+
 export function nudge(env, lead, subject) {
   const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
   return { subject: reSubject(subject), body: [`Last note from me, and thank you for reading. If ${pain(lead)}, your desk is here:`,
@@ -184,7 +225,8 @@ export async function queueFirstTouches(env, opts = {}) {
     for (const l of rows) {
       if (room <= 0) break;
       const to_ = l.email.toLowerCase();
-      const t = make(env, l, l.first_subject || l.name);
+      const openCount = make === followUp && DESKS[l.desk] && DESKS[l.desk].feed ? (await countryNotices(env, l.country_code, { limit: 15, fallback: false })).length : 0;
+      const t = make(env, l, l.first_subject || l.name, openCount);
       const id = (await isBlocked(env.DB, to_)) ? null
         : await mail.enqueue(env, { to: to_, subject: t.subject, body: make === nudge ? `${t.body}\nDeskOS · ${postal}` : `${t.body}${footer(postal)}`, kind: make === nudge ? "nudge" : "follow", ref: l.lead_id });
       await env.DB.prepare("UPDATE leads SET status = ?, updated_at = ? WHERE lead_id = ?").bind(id ? to : "done", nowIso(), l.lead_id).run();

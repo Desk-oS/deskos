@@ -100,6 +100,23 @@ export async function signWhop(secret, id, ts, body) {
 
 // decoded text of a MIME message built by src/mail.js (headers + base64 body)
 export function mimeText(m) {
+  const head = m.slice(0, m.indexOf("\r\n\r\n"));
+  const bd = /boundary="([^"]+)"/.exec(head);
+  if (bd) { // multipart/mixed: headers + the text/plain part
+    const part = m.split("--" + bd[1]).find((p) => /Content-Type: text\/plain/.test(p));
+    const j = part.indexOf("\r\n\r\n");
+    return head + "\n\n" + Buffer.from(part.slice(j + 4).replace(/\r\n/g, ""), "base64").toString("utf8");
+  }
   const i = m.indexOf("\r\n\r\n");
   return m.slice(0, i) + "\n\n" + Buffer.from(m.slice(i + 4).replace(/\r\n/g, ""), "base64").toString("utf8");
+}
+
+// the attachments of a multipart message: [{ filename, bytes }]
+export function mimeAttachments(m) {
+  const bd = /boundary="([^"]+)"/.exec(m.slice(0, m.indexOf("\r\n\r\n")));
+  if (!bd) return [];
+  return m.split("--" + bd[1]).filter((p) => /Content-Disposition: attachment/.test(p)).map((p) => {
+    const j = p.indexOf("\r\n\r\n");
+    return { filename: (/filename="([^"]+)"/.exec(p) || [])[1], bytes: Buffer.from(p.slice(j + 4).replace(/\r\n|--$/g, ""), "base64") };
+  });
 }

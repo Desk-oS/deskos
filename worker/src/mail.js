@@ -1,3 +1,4 @@
+import { mixedBody } from "./mixed.js";
 // DeskOS mail over Gmail (2026-10-29): one personal Gmail with an app password, SMTPS 465.
 // The AttestOS pattern (wire / SMTP / MIME / outbox / lanes), host-configurable.
 //
@@ -204,6 +205,12 @@ export function buildMime(m) {
     h.push(`List-Unsubscribe: ${t.join(", ")}`);
     if (m.listUnsubscribe) h.push("List-Unsubscribe-Post: List-Unsubscribe=One-Click");
   }
+  if (m.attachments && m.attachments.length && !m.html) {
+    // the day-7 follow-up carries its PDF (owner 2026-11-04): multipart/mixed, the plain text first
+    const mb = mixedBody(m.text, m.attachments);
+    h.push(`Content-Type: ${mb.contentType}`);
+    return `${h.join("\r\n")}\r\n\r\n${mb.body}`;
+  }
   h.push(`Content-Type: text/${m.html ? "html" : "plain"}; charset="UTF-8"`, "Content-Transfer-Encoding: base64");
   return `${h.join("\r\n")}\r\n\r\n${b64Body(m.text)}\r\n`;
 }
@@ -309,7 +316,9 @@ export async function processOutbox(e, opts = {}) {
       const messageId = `<${crypto.randomUUID()}@${lc.lane.user.split("@")[1] || "deskos.local"}>`;
       if (cold && opts.isBlocked && (await opts.isBlocked(row.to_email))) { await e.DB.prepare("UPDATE outbox SET status = 'failed', error = 'suppressed' WHERE id = ?").bind(row.id).run(); continue; }
       const unsub = cold && opts.unsubscribeUrl ? await opts.unsubscribeUrl(row.to_email) : undefined;
-      const mime = buildMime({ from: lc.lane.user, fromName: lc.lane.fromName, to: row.to_email, subject: row.subject, text: row.body, html: row.kind === "press", messageId, listUnsubscribe: unsub, listUnsubscribeMailto: cold ? lc.lane.user : undefined, inReplyTo: parent && parent.message_id || undefined });
+      let attachments = [];
+      if (opts.attachmentsFor) { try { attachments = (await opts.attachmentsFor(row)) || []; } catch { attachments = []; } }
+      const mime = buildMime({ from: lc.lane.user, fromName: lc.lane.fromName, to: row.to_email, subject: row.subject, text: row.body, html: row.kind === "press", messageId, listUnsubscribe: unsub, listUnsubscribeMailto: cold ? lc.lane.user : undefined, inReplyTo: parent && parent.message_id || undefined, attachments });
       try {
         if (!lc.s) lc.s = await open(lc.lane);
         await lc.s.send(lc.lane.user, row.to_email, mime);
