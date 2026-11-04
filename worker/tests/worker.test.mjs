@@ -490,3 +490,22 @@ test("backup export keeps AI keys sealed", async () => {
   assert.doesNotMatch(body, /gsk_secret_key/);
   assert.match(body, /"ai_key_sealed":"v1:/);
 });
+test("press images: parts are joined and served as an immutable PNG; unknown ids 404", async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5, 250, 251, 252]);
+  const b64 = png.toString("base64");
+  env.DB.db.exec(`INSERT INTO media (id, part, mime, data, created_at) VALUES ('daily-x-square-ab12', 0, 'image/png', '${b64.slice(0, 8)}', 'x'), ('daily-x-square-ab12', 1, 'image/png', '${b64.slice(8)}', 'x')`);
+  const r = await call("/m/daily-x-square-ab12.png");
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("Content-Type"), "image/png");
+  assert.match(r.headers.get("Cache-Control"), /immutable/);
+  assert.deepEqual(Buffer.from(await r.arrayBuffer()), png);
+  assert.equal((await call("/m/nope-nope.png")).status, 404);
+  assert.equal((await call("/m/../x.png")).status, 404);
+});
+test("tumblr callback keeps the one-time verifier for the owner's setup and rejects junk", async () => {
+  const r = await call("/tumblr/callback?oauth_token=abcDEF123456&oauth_verifier=Ver1fier99");
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /Tumblr is connected/);
+  assert.deepEqual(JSON.parse(env.DB.one("SELECT v FROM settings WHERE k = 'tumblr_oauth_return'").v).verifier, "Ver1fier99");
+  assert.equal((await call("/tumblr/callback?oauth_token=<x>&oauth_verifier=1")).status, 400);
+});

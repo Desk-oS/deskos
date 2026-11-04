@@ -52,8 +52,9 @@ class FakeD1:
             return [{"results": [{"id": len(self.outbox)}]}]
         if sql.startswith("SELECT status, error FROM outbox"):
             return [{"results": [{"status": o["status"], "error": o["error"]} for o in self.outbox if o["id"] == params[0]]}]
-        if sql.startswith("SELECT title, org, deadline, url, source FROM notices"):
-            return [{"results": [{"title": "Rural water <supervision> & design", "org": "Ministry of Water", "deadline": FUT, "url": "https://x/a?b=1&c=2", "source": "ke_ppip"}]}]
+        if sql.startswith("SELECT title, org, deadline, url, source"):
+            return [{"results": [{"title": "Rural water <supervision> & design", "org": "Ministry of Water", "deadline": FUT, "url": "https://x/a?b=1&c=2", "source": "ke_ppip", "kind": "Request for Expression of Interest", "method": ""},
+                                 {"title": "Road works lot 2", "org": "KeNHA", "deadline": FUT, "url": "https://x/b", "source": "ke_ppip", "kind": "Works", "method": ""}]}]
         if sql.startswith("SELECT rail"):
             return [{"results": list(self.rails.values())}]
         return [{"results": []}]
@@ -80,13 +81,37 @@ class Compose(unittest.TestCase):
         self.assertEqual(seen, {"ke", "za"})  # FR (3 notices) never comes up
 
     def test_rail_texts_fit_each_platform(self):
-        it = {"id": "x", "headline": "H" * 50, "body": "word " * 300, "url": "https://deskos.deskos.workers.dev/tenders/ke", "title": "t", "tags": ["tenders", "Kenya"]}
+        it = {"id": "x", "headline": "H" * 50, "body": "word " * 300, "url": "https://deskos.deskos.workers.dev/tenders/ke", "title": "t", "tags": ["tenders", "Kenya"],
+              "hashtags": ["Tenders", "KenyaTenders", "Procurement", "PublicProcurement", "Kenya", "Consulting"]}
         t = p.item_texts(it)
         self.assertLessEqual(len(t["bsky"]), 300)
         self.assertTrue(t["bsky"].endswith(it["url"]))
+        self.assertIn("#Tenders #KenyaTenders", t["bsky"])
         self.assertLessEqual(len(t["mastodon"]), 500)
-        self.assertIn("#Kenya", t["mastodon"])
+        self.assertIn("#Tenders #KenyaTenders #Procurement #PublicProcurement #Kenya", t["mastodon"])
+        self.assertNotIn("#Consulting", t["mastodon"])
+        self.assertTrue(t["facebook"].endswith("#Tenders #KenyaTenders #Procurement"))
+        self.assertLessEqual(len(t["pinterest"]), 500)
+        self.assertTrue(t["pinterest"].endswith("#PublicProcurement"))
         self.assertLessEqual(len(t["discord"]), 2000)
+
+    def test_spotlight_carries_real_facts_seo_title_and_hashtags(self):
+        it = p.spotlight(FakeD1(), TODAY)
+        f = it["facts"]
+        self.assertEqual(f["total"], 709 if it["cc"] == "KE" else 709)  # the fake returns the same per-source counts for any country
+        self.assertEqual(f["within7"], 0)  # the fake notice closes in 9 days
+        self.assertEqual(f["within30"], 2)
+        self.assertEqual(dict(f["kinds"]), {"consulting": 1, "works": 1})
+        self.assertTrue(it["seo_title"].startswith(f"Open public tenders in {f['country']} today ("))
+        self.assertIn("Tenders", it["hashtags"])
+        self.assertIn(f"{f['country'].replace(' ', '')}Tenders", it["hashtags"])
+
+    def test_kind_buckets(self):
+        self.assertEqual(p.kind_bucket("Obra", ""), "works")
+        self.assertEqual(p.kind_bucket("Request for Expression of Interest", ""), "consulting")
+        self.assertEqual(p.kind_bucket("Goods", ""), "goods")
+        self.assertEqual(p.kind_bucket("RFQ - Request for quotation", "", "Supply of laptops"), "goods")
+        self.assertEqual(p.kind_bucket("Tender", "", "Annual report"), "other")
 
     def test_fit_prefers_whole_sentences(self):
         t = "First sentence here. " + "Second one is long " * 20 + "end."
@@ -189,7 +214,8 @@ class Buffer(unittest.TestCase):
         with mock.patch.object(p, "http", fake_http), mock.patch.dict(os.environ, {"DESKOS_BUFFER_KEY": "k"}):
             self.assertIn("buffer post p1", p.pub_facebook(it, "text"))
         self.assertEqual(sent[0]["metadata"]["facebook"]["type"], "post")
-        self.assertEqual(sent[0]["metadata"]["facebook"]["linkAttachment"]["url"], f"{p.SITE}/tenders")
+        self.assertTrue(sent[0]["assets"][0]["image"]["url"].startswith(f"{p.SITE}/"))  # every post carries an image
+        self.assertTrue(sent[0]["assets"][0]["image"]["metadata"]["altText"])
         self.assertEqual((sent[0]["channelId"], sent[0]["mode"]), ("fb1", "shareNow"))
 
 
@@ -232,7 +258,7 @@ class NewRails(unittest.TestCase):
         pin = sent[0]["metadata"]["pinterest"]
         self.assertEqual(pin["boardServiceId"], "1121959394610546924")
         self.assertEqual((pin["title"], pin["url"]), ("Open tenders in Kenya", f"{p.SITE}/tenders/ke"))
-        self.assertEqual(sent[0]["assets"][0]["image"]["url"], f"{p.SITE}/press/pin-2.png")
+        self.assertRegex(sent[0]["assets"][0]["image"]["url"], r"^https://deskos\.deskos\.workers\.dev/(m/daily-x-pin-[0-9a-f]{8}|press/card-pin)\.png$")
         for n in (1, 2, 3):  # the cards the pins point at ship with the Worker
             self.assertTrue((Path(__file__).resolve().parent.parent / "worker" / "assets" / "press" / f"pin-{n}.png").is_file())
 
@@ -258,7 +284,12 @@ class NewRails(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         ob = db.outbox[0]
         self.assertEqual(ob["to"], "me.secret@blogger.com")
-        self.assertTrue(ob["subject"].startswith("Open tenders in Kenya, ") or ob["subject"].startswith("Open tenders in South Africa, "))
+        self.assertRegex(ob["subject"], r"^Open public tenders in (Kenya|South Africa) today \(\d+ \w+ 20\d\d\): 709 tenders from ")
+        self.assertIn('<img src="https://deskos.deskos.workers.dev/m/daily-', ob["body"])
+        for h in ("Key facts", "closing soonest", "What is being bought", "within 30 days", "Who is buying", "How to use this list", "Frequently asked questions"):
+            self.assertIn(h, ob["body"])
+        words = len(__import__("re").sub(r"<[^>]+>", " ", ob["body"]).split())
+        self.assertGreater(words, 380, words)
         self.assertIn('<a href="https://x/a?b=1&amp;c=2">Rural water &lt;supervision&gt; &amp; design</a>', ob["body"])
         self.assertIn(f"{p.SITE}/tenders/", ob["body"])
         self.assertTrue(ob["body"].endswith("#end"))
@@ -282,7 +313,7 @@ class NewRails(unittest.TestCase):
         self.assertEqual(oauth1.signature("POST", "https://api.twitter.com/1.1/statuses/update.json", prm,
                                           "kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw", "LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE"), "hCtSmYh+iHYCEqBWrE7C7hYmtUk=")
 
-    def test_tumblr_posts_a_signed_text_post_to_the_desk_os_blog(self):
+    def test_tumblr_posts_a_signed_photo_post_to_the_desk_os_blog(self):
         got = {}
 
         def fake_http(method, url, form=None, headers=None, **kw):
@@ -293,6 +324,44 @@ class NewRails(unittest.TestCase):
         with mock.patch.object(p, "http", fake_http), mock.patch.dict(os.environ, env):
             self.assertEqual(p.pub_tumblr(it, ""), "https://desk-os.tumblr.com/post/7")
         self.assertEqual(got["url"], "https://api.tumblr.com/v2/blog/desk-os.tumblr.com/post")
-        self.assertEqual((got["form"]["type"], got["form"]["tags"]), ("text", "tenders,procurement"))
+        self.assertEqual(got["form"]["type"], "photo")
+        self.assertEqual(got["form"]["link"], f"{p.SITE}/tenders")
+        self.assertTrue(got["form"]["source"].startswith(f"{p.SITE}/"))
+        self.assertTrue(got["form"]["tags"].startswith("tenders,procurement"))
         for k in ("oauth_consumer_key=\"ck\"", "oauth_token=\"tk\"", "oauth_signature=", "HMAC-SHA1"):
             self.assertIn(k, got["auth"])
+
+
+class Media(unittest.TestCase):
+    def test_every_layout_and_shape_renders_a_png_of_the_right_size(self):
+        import io as _io
+        import mediakit
+        from PIL import Image
+        for lay, dat in (("stat", mediakit.SAMPLE_STAT), ("headline", mediakit.SAMPLE_HEAD)):
+            for sh, size in mediakit.SHAPES.items():
+                png = mediakit.render(lay, sh, dat)
+                self.assertEqual(Image.open(_io.BytesIO(png)).size, size, (lay, sh))
+                self.assertLess(len(png), 900_000)  # Bluesky's blob limit is 1 MB
+        self.assertIn("32 open public tenders in India today", mediakit.alt_text("stat", mediakit.SAMPLE_STAT))
+
+    def test_cards_are_hosted_in_parts_and_every_rail_gets_one(self):
+        db = FakeD1()
+        p._RUN["db"] = db
+        it = p.spotlight(db, TODAY)
+        for rail, shape in p.SHAPE_OF.items():
+            m = p.media(it, shape)
+            self.assertEqual(m["src"], "card", rail)
+            self.assertRegex(m["url"], r"/m/daily-[0-9-]+-(square|wide|pin)-[0-9a-f]{8}\.png$")
+        ins = [q for q in db.sql if q[0].startswith("INSERT OR REPLACE INTO media")]
+        self.assertEqual(len({q[1][0] for q in ins}), 3)  # three shapes, each rendered once per run
+        self.assertTrue(all(len(q[1][2]) <= 60000 for q in ins))
+        p._RUN.clear()
+
+    def test_a_hosting_failure_still_ships_the_brand_card(self):
+        p._RUN.clear()
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            m = p.media({"id": "x", "headline": "H", "body": "B", "title": "T"}, "square")
+        self.assertEqual((m["src"], m["url"]), ("fallback", f"{p.SITE}/press/card-square.png"))
+        self.assertTrue(m["png"].startswith(b"\x89PNG"))
+

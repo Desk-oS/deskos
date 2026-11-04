@@ -93,11 +93,13 @@ def now_iso() -> str:
 
 
 # ---------------------------------------------------------------- http (patched in tests)
-def http(method: str, url: str, *, data=None, headers=None, form=None, timeout=30):
+def http(method: str, url: str, *, data=None, headers=None, form=None, raw=None, timeout=30):
     h = {"User-Agent": UA, "Accept": "application/json"}
     h.update(headers or {})
     body = None
-    if form is not None:
+    if raw is not None:
+        body = raw
+    elif form is not None:
         body = urllib.parse.urlencode(form).encode()
         h["Content-Type"] = "application/x-www-form-urlencoded"
     elif data is not None:
@@ -128,6 +130,13 @@ def ok_or_raise(status, body, what):
     return body
 
 
+def multipart(fields: dict, file_field: str, filename: str, data: bytes, mime: str) -> tuple[bytes, str]:
+    b = "----deskos" + hashlib.sha1(data[:64] + str(time.time()).encode()).hexdigest()[:16]
+    out = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields.items())
+    out += f'--{b}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\nContent-Type: {mime}\r\n\r\n'.encode() + data + f"\r\n--{b}--\r\n".encode()
+    return out, f"multipart/form-data; boundary={b}"
+
+
 # ---------------------------------------------------------------- composing
 def fit(text: str, limit: int) -> str:
     """Cut at a word boundary with an ellipsis so it fits `limit` characters."""
@@ -143,23 +152,29 @@ def fit(text: str, limit: int) -> str:
     return cut.rstrip(" ,.;:") + "…"
 
 
+def hashtags(item: dict, n: int) -> str:
+    return " ".join("#" + t for t in item.get("hashtags", [])[:n])
+
+
 def item_texts(item: dict) -> dict:
-    """Per-rail text: Bluesky 300 graphemes incl. the link, Mastodon 500, Nostr/Discord/Facebook longer."""
+    """Per-rail text. Bluesky 300 graphemes incl. link and 2 hashtags; Mastodon 500 with 5 CamelCase hashtags (screen
+    readers say them right); Facebook 3; Nostr hashtags + t-tags; Pinterest a keyword-led description with 4."""
     url, head, body = item["url"], item["headline"], item["body"]
-    tags = " ".join("#" + t for t in item.get("tags", []))
     full = f"{head}\n\n{body}" if head else body
-    room = 300 - len(url) - 1
+    t2, t3, t5 = hashtags(item, 2), hashtags(item, 3), hashtags(item, 5)
+    room = 300 - len(url) - 1 - (len(t2) + 2 if t2 else 0)
     bsky = fit(full, room)
     if bsky.endswith("…") and len(body) > 0:  # mid-sentence cut: whole sentences of the body read better (the link card shows the headline)
         alt = fit(body, room)
         bsky = alt if not alt.endswith("…") else bsky
+    pin_desc = item.get("seo_desc") or body
     return {
-        "bsky": bsky + "\n" + url,
-        "mastodon": fit(full, 500 - len(url) - len(tags) - 3) + "\n" + url + ("\n" + tags if tags else ""),
-        "nostr": f"{full}\n\n{url}" + ("\n\n" + tags if tags else ""),
+        "bsky": bsky + ("\n\n" + t2 if t2 else "") + "\n" + url,
+        "mastodon": fit(full, 500 - len(url) - len(t5) - 3) + "\n" + url + ("\n" + t5 if t5 else ""),
+        "nostr": f"{full}\n\n{url}" + ("\n\n" + t5 if t5 else ""),
         "discord": fit(full, 1800) + "\n" + url,
-        "facebook": f"{full}\n\n{url}",
-        "pinterest": fit(full, 480),
+        "facebook": f"{full}\n\n{url}" + ("\n\n" + t3 if t3 else ""),
+        "pinterest": fit(fit(pin_desc, 500 - len(hashtags(item, 4)) - 2) + "\n\n" + hashtags(item, 4), 500),
         "blogger": "",  # composed as HTML in pub_blogger
         "tumblr": "",   # composed as HTML in pub_tumblr
     }
@@ -186,9 +201,57 @@ def spotlight(db, day: str) -> dict | None:
     body = (f"{total:,} open public {word} in {country} today, from {srcs}. Soonest deadline first, each linked to the "
             f"original notice. Free to read, no sign-up.")
     tag_country = re.sub(r"[^A-Za-z0-9]", "", country)
+    facts = country_facts(db, cc, day)
+    facts.update(total=total, by_src=[(SHORT.get(r["source"], r["source"]), r["n"]) for r in by_src], srcs=srcs, country=country)
+    kind_tags = [{"works": "Construction", "consulting": "Consulting", "goods": "Supply", "services": "Services"}[k] for k, _ in facts["kinds"][:2] if k != "other"]
+    date_h = human_date(day)
+    seo_title = f"Open public tenders in {country} today ({date_h}): {total:,} {word} from {srcs}"
+    seo_desc = (f"{total:,} open public {word} in {country} on {date_h}, from {srcs}. "
+                + (f"{facts['within7']} close within 7 days. " if facts["within7"] else "")
+                + "Soonest deadline first, each linked to the original notice. Free to read, no sign-up.")
     return {"id": f"daily-{day}", "kind": "spotlight", "headline": opener, "body": body, "url": f"{SITE}/tenders/{cc.lower()}",
             "title": f"Open tenders in {country}", "tags": ["tenders", "procurement", tag_country],
+            "hashtags": ["Tenders", f"{tag_country}Tenders", "Procurement", "PublicProcurement", tag_country] + kind_tags + ["GovernmentContracts", "RFP"],
+            "seo_title": seo_title, "seo_desc": seo_desc, "facts": facts, "short_title": f"Open public tenders in {country} today ({date_h})",
             "cc": cc, "day": day, "card": n_day % len(OPENERS) + 1}
+
+
+KIND_RULES = [("works", r"work|obra|construct|civil|infrastruct"), ("goods", r"good|suppl|suministro|compraventa|equipment|purchase"),
+              ("consulting", r"consult|expression of interest|\beoi\b|méritos|meritos|advis|study|assessment|rfp"), ("services", r"servic|prestación|prestacion")]
+
+
+def kind_bucket(kind: str, method: str = "", title: str = "") -> str:
+    t = f"{kind} {method}".lower()
+    for b, rx in KIND_RULES:
+        if re.search(rx, t):
+            return b
+    for b, rx in KIND_RULES[:3]:  # the notice type says nothing (RFQ, Tender): look at the title
+        if re.search(rx, title.lower()):
+            return b
+    return "other"
+
+
+def human_date(day: str, short: bool = False) -> str:
+    d = dt.date.fromisoformat(day[:10])
+    return d.strftime("%-d %b") if short else d.strftime("%-d %B %Y")
+
+
+def country_facts(db, cc: str, day: str) -> dict:
+    """Real facts for one country's open notices, for the cards and the long post. One query, at most 400 rows."""
+    rows = db.q("SELECT title, org, deadline, url, source, kind, method FROM notices WHERE cc = ? AND deadline >= ? ORDER BY deadline, title LIMIT 400",
+                [cc, day])[0]["results"]
+    d0 = dt.date.fromisoformat(day)
+    within = lambda n: sum(1 for r in rows if r["deadline"] and dt.date.fromisoformat(r["deadline"][:10]) <= d0 + dt.timedelta(days=n))  # noqa: E731
+    kinds, orgs = {}, {}
+    for r in rows:
+        b = kind_bucket(r.get("kind", ""), r.get("method", ""), r.get("title", ""))
+        kinds[b] = kinds.get(b, 0) + 1
+        o = (r.get("org") or "").strip()
+        if o:
+            orgs[o] = orgs.get(o, 0) + 1
+    return {"soonest": [r for r in rows if r["url"]][:10], "within7": within(7), "within30": within(30), "sampled": len(rows),
+            "kinds": sorted(kinds.items(), key=lambda x: -x[1]), "orgs": sorted(orgs.items(), key=lambda x: -x[1])[:5],
+            "last": rows[-1]["deadline"] if rows else ""}
 
 
 def queued(db) -> dict | None:
@@ -197,7 +260,8 @@ def queued(db) -> dict | None:
         return None
     c = r[0]
     return {"id": c["item_id"], "kind": "queued", "headline": c["headline"], "body": c["body"], "url": c["cta_url"] or f"{SITE}/tenders",
-            "title": c["headline"], "tags": ["tenders", "procurement"], "card": 1}
+            "title": c["headline"], "tags": ["tenders", "procurement"], "card": 1, "seo_title": c["headline"],
+            "hashtags": ["Tenders", "Procurement", "PublicProcurement", "GovernmentContracts", "RFP", "Bids"]}
 
 
 # ---------------------------------------------------------------- rails
@@ -218,11 +282,20 @@ def _utf8_span(text: str, part: str) -> tuple[int, int]:
 def pub_bsky(item, text):
     s, d = http("POST", "https://bsky.social/xrpc/com.atproto.server.createSession", data={"identifier": env("DESKOS_BSKY_ID"), "password": env("DESKOS_BSKY_PASS")})
     sess = ok_or_raise(s, d, "login")
+    auth = {"Authorization": f"Bearer {sess['accessJwt']}"}
     b0, b1 = _utf8_span(text, item["url"])
-    rec = {"$type": "app.bsky.feed.post", "text": text, "createdAt": now_iso(), "langs": ["en"],
-           "facets": [{"index": {"byteStart": b0, "byteEnd": b1}, "features": [{"$type": "app.bsky.richtext.facet#link", "uri": item["url"]}]}],
-           "embed": {"$type": "app.bsky.embed.external", "external": {"uri": item["url"], "title": item["title"][:300], "description": fit(item["body"], 280)}}}
-    s, d = http("POST", "https://bsky.social/xrpc/com.atproto.repo.createRecord", headers={"Authorization": f"Bearer {sess['accessJwt']}"},
+    facets = [{"index": {"byteStart": b0, "byteEnd": b1}, "features": [{"$type": "app.bsky.richtext.facet#link", "uri": item["url"]}]}]
+    for m in re.finditer(r"(?<!\S)#([A-Za-z][A-Za-z0-9]{1,63})", text):
+        t0 = len(text[:m.start()].encode()); facets.append({"index": {"byteStart": t0, "byteEnd": t0 + len(m.group(0).encode())},
+                                                               "features": [{"$type": "app.bsky.richtext.facet#tag", "tag": m.group(1)}]})
+    external = {"uri": item["url"], "title": (item.get("seo_title") or item["title"])[:300], "description": fit(item.get("seo_desc") or item["body"], 280)}
+    img = media(item, "wide")
+    if img["png"]:
+        s2, up = http("POST", "https://bsky.social/xrpc/com.atproto.repo.uploadBlob", raw=img["png"], headers={**auth, "Content-Type": "image/png"})
+        external["thumb"] = ok_or_raise(s2, up, "image upload")["blob"]
+    rec = {"$type": "app.bsky.feed.post", "text": text, "createdAt": now_iso(), "langs": ["en"], "facets": facets,
+           "embed": {"$type": "app.bsky.embed.external", "external": external}}
+    s, d = http("POST", "https://bsky.social/xrpc/com.atproto.repo.createRecord", headers=auth,
                 data={"repo": sess["did"], "collection": "app.bsky.feed.post", "record": rec})
     d = ok_or_raise(s, d, "post")
     return f"https://bsky.app/profile/{sess.get('handle') or env('DESKOS_BSKY_ID')}/post/{d['uri'].rsplit('/', 1)[-1]}"
@@ -230,14 +303,30 @@ def pub_bsky(item, text):
 
 def pub_mastodon(item, text):
     inst = env("DESKOS_MASTODON_INSTANCE", "https://mastodon.social").rstrip("/")
-    s, d = http("POST", f"{inst}/api/v1/statuses", form={"status": text, "visibility": "public", "language": "en"},
+    auth = {"Authorization": f"Bearer {env('DESKOS_MASTODON_TOKEN')}"}
+    img, form = media(item, "square"), [("status", text), ("visibility", "public"), ("language", "en")]
+    if img["png"]:
+        body, ctype = multipart({"description": img["alt"][:1500]}, "file", "card.png", img["png"], "image/png")
+        s0, up = http("POST", f"{inst}/api/v2/media", raw=body, headers={**auth, "Content-Type": ctype}, timeout=60)
+        mid = ok_or_raise(s0, up, "image upload")["id"]
+        for _ in range(6):  # 202 = still processing; a status with an unready image is refused
+            if s0 == 200 or (isinstance(up, dict) and up.get("url")):
+                break
+            time.sleep(2)
+            s0, up = http("GET", f"{inst}/api/v1/media/{mid}", headers=auth)
+        form.append(("media_ids[]", mid))
+    s, d = http("POST", f"{inst}/api/v1/statuses", form=form,
                 headers={"Authorization": f"Bearer {env('DESKOS_MASTODON_TOKEN')}", "Idempotency-Key": hashlib.sha256(f"deskos|{item['id']}".encode()).hexdigest()})
     return ok_or_raise(s, d, "post").get("url", "")
 
 
 def pub_discord(item, text):
     url = env("DESKOS_DISCORD_WEBHOOK")
-    s, d = http("POST", url + ("&" if "?" in url else "?") + "wait=true", data={"username": "DeskOS", "content": text, "allowed_mentions": {"parse": []}})
+    img = media(item, "wide")
+    embed = {"title": (item.get("seo_title") or item["title"])[:256], "url": item["url"], "description": fit(item.get("seo_desc") or item["body"], 400), "color": 0x60A5FA}
+    if img["url"]:
+        embed["image"] = {"url": img["url"]}
+    s, d = http("POST", url + ("&" if "?" in url else "?") + "wait=true", data={"username": "DeskOS", "content": text, "embeds": [embed], "allowed_mentions": {"parse": []}})
     d = ok_or_raise(s, d, "webhook")
     return f"discord message {d.get('id', '')}"
 
@@ -319,7 +408,12 @@ async def _relay_send(url: str, ev: dict, timeout: float = 12.0) -> bool:
 
 
 def pub_nostr(item, text):
-    ev = nostr_event(text, [["t", t.lower()] for t in item.get("tags", [])] + [["r", item["url"]]], nostr_secret())
+    img = media(item, "square")
+    tags = [["t", t] for t in dict.fromkeys(x.lower() for x in item.get("tags", []) + item.get("hashtags", []))] + [["r", item["url"]]]
+    if img["url"]:
+        text = f"{text}\n\n{img['url']}"
+        tags.append(["imeta", f"url {img['url']}", "m image/png", f"dim {img['w']}x{img['h']}", f"alt {img['alt'][:400]}"])
+    ev = nostr_event(text, tags, nostr_secret())
 
     async def all_relays():
         return await asyncio.gather(*[_relay_send(r, ev) for r in NOSTR_RELAYS])
@@ -367,8 +461,9 @@ def buffer_post(inp: dict) -> str:
 
 def pub_facebook(item, text):
     ch = buffer_channel("facebook")
-    return buffer_post({"channelId": ch["id"], "text": text, "mode": "shareNow", "schedulingType": "automatic", "assets": [],
-                        "metadata": {"facebook": {"type": "post", "linkAttachment": {"url": item["url"], "title": item["title"][:200], "description": fit(item["body"], 300)}}}})
+    img = media(item, "square")
+    return buffer_post({"channelId": ch["id"], "text": text, "mode": "shareNow", "schedulingType": "automatic",
+                        "assets": [{"image": {"url": img["url"], "metadata": {"altText": img["alt"][:1000]}}}], "metadata": {"facebook": {"type": "post"}}})
 
 
 def pub_pinterest(item, text):
@@ -380,7 +475,7 @@ def pub_pinterest(item, text):
         board = boards[0]["serviceId"] if boards else ""
     if not board:
         raise WaitingError("the Pinterest account has no board yet: create one board on Pinterest, then refresh the channel in Buffer")
-    img = env("DESKOS_PIN_IMAGE") or f"{SITE}/press/pin-{item.get('card', 1)}.png"
+    img = media(item, "pin")
     try:
         return _pin(ch, board, img, item, text)
     except RailError as e:
@@ -391,33 +486,119 @@ def pub_pinterest(item, text):
 
 def _pin(ch, board, img, item, text):
     return buffer_post({"channelId": ch["id"], "text": text, "mode": "shareNow", "schedulingType": "automatic",
-                        "assets": [{"image": {"url": img}}], "metadata": {"pinterest": {"boardServiceId": board, "title": item["title"][:100], "url": item["url"]}}})
+                        "assets": [{"image": {"url": env("DESKOS_PIN_IMAGE") or img["url"], "metadata": {"altText": img["alt"][:500]}}}],
+                        "metadata": {"pinterest": {"boardServiceId": board, "title": fit(item.get("short_title") or item.get("seo_title") or item["title"], 100), "url": item["url"]}}})
 
 
 class WaitingError(Exception):
     pass
 
 
-_RUN: dict = {}  # the D1 client for rails that write to it (blogger)
+_RUN: dict = {}  # the D1 client for rails that write to it (blogger, images)
 E = _html.escape
+ASSETS = Path(__file__).resolve().parent.parent / "worker" / "assets" / "press"
+SHAPE_OF = {"bsky": "wide", "discord": "wide", "blogger": "wide", "mastodon": "square", "nostr": "square", "facebook": "square",
+            "tumblr": "square", "pinterest": "pin"}
 
 
-def long_html(item) -> str:
-    """The long form for blogs: the post, then (for a country spotlight) the soonest open notices, each linked."""
-    out = [f"<p><b>{E(item['headline'])}</b></p>"] if item.get("headline") else []
-    out += [f"<p>{E(p)}</p>" for p in re.split(r"\n\s*\n", item["body"].strip()) if p.strip()]
-    if item.get("cc") and _RUN.get("db"):
-        rows = _RUN["db"].q("SELECT title, org, deadline, url, source FROM notices WHERE cc = ? AND deadline >= ? AND url != '' ORDER BY deadline, title LIMIT 8",
-                            [item["cc"], item["day"]])[0]["results"]
-        if rows:
-            out.append("<p><b>Closing soonest</b></p><ul>")
-            for r in rows:
-                bits = " · ".join(x for x in (E(r["org"][:90]), E(SHORT.get(r["source"], r["source"])), f"closes {E(r['deadline'])}") if x)
-                out.append(f'<li><a href="{E(r["url"], quote=True)}">{E(r["title"][:160])}</a><br>{bits}</li>')
+def card_data(item: dict) -> tuple[str, dict]:
+    """What the card shows: only the post's own numbers, notices and words."""
+    f = item.get("facts")
+    if f:
+        rows = [{"chip": human_date(r["deadline"], short=True), "title": r["title"]} for r in f["soonest"][:6]]
+        return "stat", {"kicker": human_date(item["day"], short=True).upper() + " " + item["day"][:4], "number": f"{f['total']:,}",
+                        "label": f"open public tenders in {f['country']} today", "sub": f"from {f['srcs']}", "rows": rows,
+                        "rows_title": "Closing soonest", "seed": item.get("cc", item["id"])}
+    return "headline", {"kicker": "DESKOS", "headline": item["headline"] or item["title"], "body": fit(item["body"], 230), "seed": item["id"]}
+
+
+def media(item: dict, shape: str) -> dict:
+    """Render this item's card for a shape and host it on the Worker (/m/<id>.png). Cached per run. Never raises: a
+    render or hosting failure falls back to the static brand card for that shape, so the post still carries an image."""
+    cache = item.setdefault("_media", {})
+    if shape in cache:
+        return cache[shape]
+    import mediakit
+    w, h = mediakit.SHAPES[shape]
+    out = {"w": w, "h": h, "png": b"", "url": "", "alt": "", "src": ""}
+    try:
+        layout, data = card_data(item)
+        out["png"] = mediakit.render(layout, shape, data)
+        out["alt"] = mediakit.alt_text(layout, data)
+        mid = re.sub(r"[^a-z0-9-]+", "-", f"{item['id']}-{shape}".lower()).strip("-")[:100] + "-" + hashlib.sha1(out["png"]).hexdigest()[:8]
+        db = _RUN.get("db")
+        if db is None:
+            raise RailError("no database client for hosting")
+        b64 = __import__("base64").b64encode(out["png"]).decode()
+        parts = [b64[i:i + 60000] for i in range(0, len(b64), 60000)]
+        for i, part in enumerate(parts):
+            db.q("INSERT OR REPLACE INTO media (id, part, mime, data, created_at) VALUES (?, ?, 'image/png', ?, ?)", [mid, i, part, now_iso()])
+        out.update(url=f"{SITE}/m/{mid}.png", src="card")
+    except Exception as e:  # noqa: BLE001
+        print(f"  media      {shape} fell back to the brand card: {type(e).__name__}: {str(e)[:120]}", flush=True)
+        fb = ASSETS / f"card-{shape}.png"
+        out.update(png=fb.read_bytes() if fb.is_file() else out["png"], url=f"{SITE}/press/card-{shape}.png",
+                   alt=out["alt"] or f"DeskOS: {item['title']}", src="fallback")
+    cache[shape] = out
+    return out
+
+
+def long_html(item, img: dict | None = None) -> str:
+    """The long form for blogs (Blogger, Tumblr): answer first, then facts, the soonest notices, who is buying, how to
+    use the list, and an FAQ. Written for people and for search and AI answer engines: dates, numbers, sources, links."""
+    f, out = item.get("facts"), []
+    if img and img.get("url"):
+        out.append(f'<p><img src="{E(img["url"], quote=True)}" alt="{E(img["alt"], quote=True)}" width="{img["w"]}" height="{img["h"]}" style="max-width:100%;height:auto"></p>')
+    if f:
+        c, date_h = f["country"], human_date(item["day"])
+        out.append(f"<p><b>As of {date_h}, DeskOS lists {f['total']:,} open public tender{'s' if f['total'] != 1 else ''} in {E(c)}</b>, "
+                   f"from {E(f['srcs'])}. " + (f"The earliest closes on {human_date(f['soonest'][0]['deadline'])}; " if f["soonest"] else "")
+                   + (f"{f['within7']} close within the next 7 days and {f['within30']} within 30 days. " if f["within30"] else "")
+                   + "Every notice links to the original publication, and the full list is free to read with no sign-up.</p>")
+        out.append(f"<p>{E(item['headline'])} {E(item['body'])}</p>")
+        out.append(f"<h2>Key facts: public procurement in {E(c)} today</h2><ul>")
+        out.append(f"<li><b>Open notices:</b> {f['total']:,} (read on {date_h})</li>")
+        out.append("<li><b>Sources:</b> " + E(", ".join(f"{n} ({k:,})" for n, k in f["by_src"])) + "</li>")
+        if f["within30"]:
+            out.append(f"<li><b>Closing soon:</b> {f['within7']} within 7 days, {f['within30']} within 30 days</li>")
+        names = {"works": "works and construction", "goods": "goods and supply", "consulting": "consulting and advisory", "services": "services", "other": "other or unstated"}
+        if f["kinds"]:
+            out.append("<li><b>What is being bought:</b> " + E(", ".join(f"{names[k]} ({n})" for k, n in f["kinds"])) + "</li>")
+        if f["last"]:
+            out.append(f"<li><b>Latest deadline in the list:</b> {human_date(f['last'])}</li>")
+        out.append("</ul>")
+        if f["soonest"]:
+            out.append(f"<h2>Tenders in {E(c)} closing soonest</h2><ol>")
+            for r in f["soonest"]:
+                bits = " · ".join(x for x in (E(r["org"][:90]), E(SHORT.get(r["source"], r["source"])), f"closes {human_date(r['deadline'])}") if x)
+                out.append(f'<li><a href="{E(r["url"], quote=True)}">{E(r["title"][:200])}</a><br><small>{bits}</small></li>')
+            out.append("</ol>")
+        if f["orgs"]:
+            out.append(f"<h2>Who is buying in {E(c)}</h2><p>The buyers with the most open notices right now:</p><ul>")
+            out += [f"<li>{E(o[:120])}: {n} open notice{'s' if n != 1 else ''}</li>" for o, n in f["orgs"]]
             out.append("</ul>")
-    out.append(f'<p>The full list, soonest deadline first: <a href="{E(item["url"], quote=True)}">{E(item["url"])}</a></p>')
-    out.append("<p><i>DeskOS reads 13 public procurement sources every morning (World Bank, UN agencies, EBRD, EU TED and national "
-               "portals) and links every notice to the original. Free to read, no sign-up.</i></p>")
+        out.append(f"<h2>How to use this list</h2><ol>"
+                   f"<li>Open the notice on its original site and read the eligibility rules before anything else; some are restricted to firms registered in {E(c)} or to specific funding rules.</li>"
+                   "<li>Check the deadline and time zone on the original notice. Deadlines here are the dates the source publishes.</li>"
+                   "<li>Register on the buyer's portal early. Some portals take days to approve a new supplier.</li>"
+                   "<li>Ask clarification questions before the question deadline; answers are usually shared with every bidder.</li></ol>")
+        faq = [(f"How many public tenders are open in {c} today?", f"{f['total']:,} on {date_h}, from {f['srcs']}. The list updates every morning (UTC)."),
+               ("Where do these tenders come from?", "From public sources only: the World Bank, UN agencies (UNGM and UNDP), the EBRD, the EU's TED, and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia. DeskOS links each notice to the original."),
+               ("Is the list free?", "Yes. The country pages are free to read with no sign-up."),
+               ("Can I bid through DeskOS?", "No. Bids go to the buyer, through the original notice or portal. DeskOS finds and organises the notices.")]
+    else:
+        out += [f"<p><b>{E(item['headline'])}</b></p>"] if item.get("headline") else []
+        out += [f"<p>{E(p)}</p>" for p in re.split(r"\n\s*\n", item["body"].strip()) if p.strip()]
+        faq = [("Where do the tenders come from?", "From public sources only: the World Bank, UN agencies (UNGM and UNDP), the EBRD, the EU's TED, and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia."),
+               ("How often is it updated?", "Every morning (UTC). Closed notices drop off on their deadline."),
+               ("Is it free?", "Yes. The tender pages are free to read with no sign-up."),
+               ("Can I bid through DeskOS?", "No. Bids go to the buyer, through the original notice. DeskOS finds and organises the notices.")]
+    out.append(f'<p><b>The full list, soonest deadline first:</b> <a href="{E(item["url"], quote=True)}">{E(item["url"])}</a></p>')
+    out.append("<h2>Frequently asked questions</h2>")
+    for q_, a_ in faq:
+        out.append(f"<h3>{E(q_)}</h3><p>{E(a_)}</p>")
+    out.append('<p><i>About DeskOS: tender intelligence for firms that bid on public work. DeskOS reads 13 public procurement sources every '
+               f'morning and keeps one calm list per country. <a href="{SITE}/tenders">Browse open tenders by country</a>.</i></p>')
     return "\n".join(out)
 
 
@@ -426,9 +607,9 @@ def pub_blogger(item, text):
     db, to = _RUN.get("db"), env("DESKOS_BLOGGER_EMAIL")
     if not db:
         raise RailError("no database client")
-    title = item["title"] + (f", {dt.date.fromisoformat(item['day']).strftime('%-d %B %Y')}" if item.get("day") else "")
+    title = item.get("seo_title") or item["title"]
     r = db.q("INSERT INTO outbox (to_email, subject, body, kind, ref, created_at) VALUES (?, ?, ?, 'press', ?, ?) RETURNING id",
-             [to, title[:200], long_html(item) + "\n#end", item["id"][:80], now_iso()])[0]["results"]
+             [to, title[:200], long_html(item, media(item, "wide")) + "\n#end", item["id"][:80], now_iso()])[0]["results"]
     _RUN["blogger_outbox"] = r[0]["id"] if r else None
     return "https://desk-os.blogspot.com/"  # the Worker mails it within 20 minutes; the next run checks it was sent
 
@@ -448,7 +629,11 @@ def blogger_check(db, led) -> str:
 def pub_tumblr(item, text):
     blog = env("DESKOS_TUMBLR_BLOG", TUMBLR_BLOG)
     url = f"https://api.tumblr.com/v2/blog/{blog}.tumblr.com/post"
-    form = {"type": "text", "title": item["title"][:200], "body": long_html(item), "tags": ",".join(item.get("tags", [])), "native_inline_images": "false"}
+    img = media(item, "square")
+    tags = [t.lower() for t in item.get("tags", [])] + [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", t).lower() for t in item.get("hashtags", [])]
+    tags = list(dict.fromkeys(t for t in tags if t))[:20]
+    caption = f"<h2>{E(item.get('seo_title') or item['title'])}</h2>\n" + long_html(item)
+    form = {"type": "photo", "source": img["url"], "caption": caption, "link": item["url"], "tags": ",".join(tags)}
     h = oauth1.auth_header("POST", url, form, env("DESKOS_TUMBLR_CONSUMER_KEY"), env("DESKOS_TUMBLR_CONSUMER_SECRET"),
                            env("DESKOS_TUMBLR_TOKEN"), env("DESKOS_TUMBLR_TOKEN_SECRET"))
     st, body = http("POST", url, form=form, headers={"Authorization": h})
@@ -544,7 +729,9 @@ def main(argv=None) -> int:
         else:
             try:
                 url = PUBLISH[rail](item, texts[rail])
-                led.update({"last_at": now_iso(), "last_item": item["id"], "url": url, "items": ([item["id"]] + led.get("items", []))[:40]})
+                led.update({"last_item": item["id"], "url": url, "items": ([item["id"]] + led.get("items", []))[:40]})
+                if not a.force:  # a forced test post never pushes the next scheduled post back
+                    led["last_at"] = now_iso()
                 report[rail] = {"status": "ok", "detail": item["id"], "url": url}
                 if rail == "blogger":
                     led["outbox"] = _RUN.pop("blogger_outbox", None)

@@ -22,6 +22,8 @@ import urllib.parse
 import urllib.request
 
 TUMBLR = "https://www.tumblr.com/oauth"
+# Set the app's "Default callback URL" (tumblr.com/oauth/apps) to https://deskos.deskos.workers.dev/tumblr/callback: the
+# Worker keeps the verifier in D1 settings (tumblr_oauth_return), so nobody has to copy an address by hand.
 # No oauth_callback: Tumblr only allows the callback registered on the app, and sends the user back there with
 # ?oauth_token=...&oauth_verifier=... in the address. The page itself may not load; the address is all we need.
 

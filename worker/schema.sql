@@ -112,6 +112,10 @@ INSERT OR IGNORE INTO rails (rail, label, per_week) VALUES
   ('nostr', 'Nostr', 7), ('discord', 'Discord (DeskOS server)', 7), ('tumblr', 'Tumblr', 3), ('reddit', 'Reddit', 3),
   ('medium', 'Medium', 3), ('quora', 'Quora', 3), ('itch', 'itch.io', 3), ('blogger', 'Blogger (desk-os.blogspot.com)', 3);
 
+-- press images (press/mediakit.py renders them in the runner; served at /m/<id>.png). base64 in parts so each
+-- statement stays well under D1's statement-size limit; kept, because blog posts and pins link to them for good
+CREATE TABLE IF NOT EXISTS media (id TEXT NOT NULL, part INTEGER NOT NULL, mime TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (id, part));
+
 -- shop (src/shop.js): paid orders for services and the pack, their deliverables, and Monday-email subscribers
 CREATE TABLE IF NOT EXISTS orders (
   order_id TEXT PRIMARY KEY,

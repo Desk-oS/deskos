@@ -58,6 +58,20 @@ Without the first three the Worker fails closed (`/health` 503, pages 503).
   | Blogger | `DESKOS_BLOGGER_EMAIL` (the blog's post-by-email address; anyone holding it can post, so it is a secret) | desk-os.blogspot.com. The press queues an HTML post in the D1 outbox (kind `press`: transactional cap, no footer, no unsubscribe header) and the Worker's Gmail lane mails it within 20 minutes; the subject is the title. The next run reports a failed send. Spotlights list the 8 soonest-closing notices, each linked |
   | Tumblr | `DESKOS_TUMBLR_CONSUMER_KEY`, `_CONSUMER_SECRET`, `DESKOS_TUMBLR_TOKEN`, `_TOKEN_SECRET` | desk-os.tumblr.com, OAuth 1.0a text post with tags. The user token comes from a one-time authorisation: `python3 press/oauth1.py tumblr-start <state-file>` prints a link for the owner (logged in as desk-os) to allow; `tumblr-finish <state-file> '<address you landed on>'` prints the token pair |
 
+  **Images (owner rule: every post on every rail carries one).** `press/mediakit.py` renders a card per post in the runner
+  (Pillow, fonts in `press/fonts`): a *stat* card for country spotlights (the real count, sources and the soonest-closing
+  notices) or a *headline* card for queued posts, in the shape each rail wants (wide 1200x630: Bluesky link card, Discord,
+  blog header; square 1080: Mastodon, Nostr, Facebook, Tumblr; pin 1000x1500: Pinterest). Cards are stored in D1 `media`
+  and served by the Worker at `/m/<id>.png` (immutable). If rendering or hosting fails, the post uses the static brand
+  card `/press/card-<shape>.png` (`press/make_cards.py`) so it still ships with an image. Colours and wordmark come from
+  `press/brand.json`, so the engine moves to another business by swapping that file.
+
+  **Search.** Each spotlight carries an SEO title with the country, date, count and sources, a keyword-led description,
+  and per-platform hashtags (Bluesky 2 as tag facets, Facebook 3, Pinterest 4, Mastodon 5 CamelCase, Nostr t-tags,
+  Tumblr up to 20 tags). The blog post (Blogger, Tumblr caption) is a 500-900 word article: answer first, key facts,
+  the 10 soonest notices, top buyers, how to use the list, and an FAQ, with dates, sources and links for answer engines.
+  Forced test posts (`--force`) never move the cadence clock.
+
   Not automated, and why: DEV (needs an API key from Settings → Extensions), Reddit (API app approval; promo posts break subreddit rules), Medium (no new API tokens), Quora (no API), itch.io (read-only API), X (owner rule). Buffer's Mastodon channel is left unused so Mastodon never gets a post twice.
 - **05:00 UTC** daily cycle: each tender desk gets up to 10 (free, one region, own country first) or 40 (Pro: chosen regions, sources and keywords) new notices by one INSERT … SELECT from `notices`; if the harvest is older than 36 h, the World Bank API is used instead (one request per region, cached for the day) → Pro scoring with each buyer's own key (max 15 desks) → Pro digests → one OSM hunt → first touches → licence expiry → pruning.
 - **Every 20 minutes** the outbox drains within lane caps (Gmail: 12 cold, 40 transactional per day, 10 per hour).

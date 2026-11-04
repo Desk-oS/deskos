@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }   # coincurve ships wheels for 3.12; the runner's default 3.14 would build from source
       - name: Install press libraries (Nostr signing and relays)
-        run: python3 -m pip install -q --disable-pip-version-check coincurve==21.0.0 websockets==15.0.1
+        run: python3 -m pip install -q --disable-pip-version-check coincurve==21.0.0 websockets==15.0.1 pillow==11.3.0
       - name: Harvester and press tests (offline)
         id: tests
         run: python3 -m unittest discover -s harvest && python3 -m unittest discover -s press

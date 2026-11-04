@@ -742,6 +742,24 @@ async function route(request, env, ctx) {
           if (fp[2]) return new Response(buildPdf(FREE_PAGES[fp[1]].title, [{ p: FREE_PAGES[fp[1]].lead }, ...FREE_PAGES[fp[1]].blocks]), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="DeskOS-${fp[1]}.pdf"`, "Cache-Control": "public, max-age=3600" } });
           return html(freePage(fp[1]), 200, { "Cache-Control": "public, max-age=600" });
         }
+        const mm = /^\/m\/([a-z0-9-]{3,120})\.png$/.exec(path);
+        if (mm) {
+          const parts = (await env.DB.prepare("SELECT data FROM media WHERE id = ? ORDER BY part").bind(mm[1]).all()).results || [];
+          if (!parts.length) return new Response("not found", { status: 404, headers: { "Cache-Control": "public, max-age=300" } });
+          const bin = atob(parts.map((r) => r.data).join(""));
+          const out = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+          return new Response(out, { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff", "Access-Control-Allow-Origin": "*" } });
+        }
+        if (path === "/tumblr/callback") {
+          // Tumblr sends the owner back here after "Allow" (the app's default callback URL). Keep the one-time verifier for
+          // press/oauth1.py tumblr-finish; it is useless without the consumer secret and the request-token secret.
+          const tok = String(url.searchParams.get("oauth_token") || "").slice(0, 200), ver = String(url.searchParams.get("oauth_verifier") || "").slice(0, 200);
+          if (!/^[A-Za-z0-9_-]{8,200}$/.test(tok) || !/^[A-Za-z0-9_-]{4,200}$/.test(ver)) return html(messagePage("Nothing to connect", "This address only works straight after allowing DeskOS on Tumblr.", false), 400, { "Cache-Control": "no-store" });
+          await env.DB.prepare("INSERT INTO settings (k, v, updated_at) VALUES ('tumblr_oauth_return', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at")
+            .bind(JSON.stringify({ token: tok, verifier: ver, at: new Date().toISOString() }), new Date().toISOString()).run();
+          return html(messagePage("Tumblr is connected", "DeskOS received the authorisation. You can close this tab."), 200, { "Cache-Control": "no-store" });
+        }
         if (path === "/tenders") return html(tendersIndex(await harvestCounts(env), await harvestState(env)), 200, { "Cache-Control": "public, max-age=600" });
         if (path === "/sources") return html(sourcesPage(await harvestCounts(env), await harvestState(env)), 200, { "Cache-Control": "public, max-age=600" });
         const tc = /^\/tenders\/([a-z]{2})$/.exec(path);

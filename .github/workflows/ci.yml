@@ -27,7 +27,7 @@ jobs:
         with: { python-version: "3.12" }   # coincurve ships wheels for 3.12; the runner's default 3.14 would build from source
       - name: Harvester and press tests (offline)
         run: |
-          python3 -m pip install -q --disable-pip-version-check coincurve==21.0.0 websockets==15.0.1
+          python3 -m pip install -q --disable-pip-version-check coincurve==21.0.0 websockets==15.0.1 pillow==11.3.0
           python3 -m unittest discover -s ../harvest && python3 -m unittest discover -s ../press
       - name: Bundle guard (browser scripts are served from function source)
         run: |
