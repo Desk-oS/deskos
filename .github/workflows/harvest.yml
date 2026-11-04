@@ -1,6 +1,10 @@
 name: harvest
-# Daily tender harvest: reads the public sources in worker/src/sources.json and writes open notices to D1.
-# One run is about 3 to 4 minutes (Kenya's portal is the slow one). The Worker's 05:00 UTC cycle delivers them.
+# Daily tender harvest, then the press.
+# 1. harvest/harvest.py reads the public sources in worker/src/sources.json and writes open notices to D1 (2-4 min).
+#    The Worker's 05:00 UTC cycle delivers them to desks.
+# 2. press/press.py posts one honest post (a queued owner post, or today's country spotlight with the real counts)
+#    to the company accounts whose keys exist as secrets: Bluesky, Mastodon, Nostr, Discord, Facebook via Buffer.
+#    Seconds, not minutes. Cadence and parking are set in the console (Posting tab).
 on:
   schedule:
     - cron: "20 4 * * *"
@@ -13,6 +17,18 @@ on:
       only:
         description: "Comma-separated source ids (empty = all)"
         default: ""
+      skip_harvest:
+        description: "Skip the harvest (press only)"
+        type: boolean
+        default: false
+      press:
+        description: "daily = what is due; test = post now on every rail (never repeats an item); off = no press"
+        type: choice
+        options: [daily, test, off]
+        default: daily
+      press_rails:
+        description: "Press rails (empty = all), e.g. bsky,mastodon"
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -24,9 +40,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Harvester tests (offline)
-        run: python3 -m unittest discover -s harvest
+      - name: Install press libraries (Nostr signing and relays)
+        run: python3 -m pip install -q --disable-pip-version-check coincurve==21.0.0 websockets==15.0.1
+      - name: Harvester and press tests (offline)
+        id: tests
+        run: python3 -m unittest discover -s harvest && python3 -m unittest discover -s press
       - name: Harvest
+        if: ${{ !inputs.skip_harvest }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -34,3 +54,22 @@ jobs:
           BACKFILL: ${{ inputs.backfill && '--backfill' || '' }}
           ONLY: ${{ inputs.only }}
         run: python3 harvest/harvest.py $BACKFILL ${ONLY:+--only "$ONLY"}
+      - name: Press
+        # runs even if a source failed: the post uses whatever the table holds
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' && inputs.press != 'off' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DESKOS_PRESS: ${{ vars.DESKOS_PRESS }}
+          DESKOS_BSKY_ID: ${{ secrets.DESKOS_BSKY_ID }}
+          DESKOS_BSKY_PASS: ${{ secrets.DESKOS_BSKY_PASS }}
+          DESKOS_MASTODON_TOKEN: ${{ secrets.DESKOS_MASTODON_TOKEN }}
+          DESKOS_MASTODON_INSTANCE: ${{ vars.DESKOS_MASTODON_INSTANCE }}
+          DESKOS_NOSTR_NSEC: ${{ secrets.DESKOS_NOSTR_NSEC }}
+          DESKOS_DISCORD_WEBHOOK: ${{ secrets.DESKOS_DISCORD_WEBHOOK }}
+          DESKOS_BUFFER_KEY: ${{ secrets.DESKOS_BUFFER_KEY }}
+          DESKOS_PINBOARD: ${{ vars.DESKOS_PINBOARD }}
+          DESKOS_PIN_IMAGE: ${{ vars.DESKOS_PIN_IMAGE }}
+          FORCE: ${{ inputs.press == 'test' && '--force' || '' }}
+          RAILS: ${{ inputs.press_rails }}
+        run: python3 press/press.py --live $FORCE ${RAILS:+--only "$RAILS"}

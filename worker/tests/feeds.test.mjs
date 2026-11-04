@@ -196,3 +196,18 @@ test("sample desk shows every source in its region, even when one source was har
   assert.doesNotMatch(html, /Fresh tender 5/); // at most 3 per source
   assert.doesNotMatch(html, /Closed notice/);
 });
+
+test("console posting: press state is shown, drafts can be queued for the press, press rails exist", async () => {
+  env.DB.db.prepare("INSERT INTO content (item_id, headline, body, status, created_at) VALUES ('c1', 'Head', 'Body', 'draft', ?)").run(iso(0));
+  const at = iso(0);
+  env.DB.db.prepare("INSERT OR REPLACE INTO settings (k, v, updated_at) VALUES ('press_last', ?, ?)").run(JSON.stringify({ at, posted: 4, item: { id: "daily-x", headline: "Hi" }, rails: { bsky: { status: "ok", url: "https://bsky.app/x" }, tumblr: { status: "waiting", detail: "needs an OAuth user token" } } }), at);
+  assert.equal((await (await adminPost("/api/content/status", { item_id: "c1", status: "queued" })).json()).ok, true);
+  assert.equal(env.DB.rows("SELECT status FROM content WHERE item_id = 'c1'")[0].status, "queued");
+  await adminPost("/api/content/status", { item_id: "c1", status: "nonsense" });
+  assert.equal(env.DB.rows("SELECT status FROM content WHERE item_id = 'c1'")[0].status, "draft");
+  const j = await (await adminPost("/api/posting", {})).json();
+  assert.equal(j.press.posted, 4);
+  assert.equal(j.press.rails.bsky.status, "ok");
+  const rails = j.rails.map((r) => r.rail);
+  for (const r of ["bsky", "mastodon", "nostr", "discord", "facebook", "tumblr"]) assert.ok(rails.includes(r), r);
+});

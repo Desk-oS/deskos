@@ -107,6 +107,10 @@ INSERT OR IGNORE INTO rails (rail, label) VALUES
   ('linkedin', 'LinkedIn page'), ('x', 'X'), ('facebook', 'Facebook page'), ('instagram', 'Instagram'),
   ('threads', 'Threads'), ('bsky', 'Bluesky'), ('mastodon', 'Mastodon'), ('youtube', 'YouTube'),
   ('tiktok', 'TikTok'), ('pinterest', 'Pinterest'), ('devto', 'DEV Community'), ('gbp', 'Google Business Profile');
+-- rails the press (press/press.py) publishes to or reports on; per_week is the press cadence, editable in the console
+INSERT OR IGNORE INTO rails (rail, label, per_week) VALUES
+  ('nostr', 'Nostr', 7), ('discord', 'Discord (DeskOS server)', 7), ('tumblr', 'Tumblr', 3), ('reddit', 'Reddit', 3),
+  ('medium', 'Medium', 3), ('quora', 'Quora', 3), ('itch', 'itch.io', 3);
 
 -- shop (src/shop.js): paid orders for services and the pack, their deliverables, and Monday-email subscribers
 CREATE TABLE IF NOT EXISTS orders (

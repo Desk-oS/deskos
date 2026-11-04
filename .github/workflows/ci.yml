@@ -23,8 +23,10 @@ jobs:
           node-version: "22"
       - name: Unit and integration tests
         run: npm test
-      - name: Harvester tests (offline, stdlib only)
-        run: python3 -m unittest discover -s ../harvest
+      - name: Harvester and press tests (offline)
+        run: |
+          python3 -m pip install -q --disable-pip-version-check coincurve==21.0.0 websockets==15.0.1
+          python3 -m unittest discover -s ../harvest && python3 -m unittest discover -s ../press
       - name: Bundle guard (browser scripts are served from function source)
         run: |
           npx -y wrangler@4 deploy --dry-run --outdir .bundle > /dev/null

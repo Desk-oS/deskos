@@ -456,17 +456,22 @@ export function consoleApp() {
     posting: function () {
       return api("posting").then(function (j) {
         clear(pane);
-        pane.appendChild(card("Posting rails", [el("p", { class: "small muted", text: "DeskOS does not post automatically. These are the platforms you post to by hand; a rail without a handle shows as waiting for an account." }),
+        var pr = (j.press && j.press.rails) || {};
+        pane.appendChild(card("Posting rails", [el("p", { class: "small muted", text: "The press posts once a day after the tender harvest (about 07:20 Harare): a post you queued below, otherwise today's country spotlight with the real counts. It posts only to rails whose keys are set as GitHub secrets; Posts a week sets the pace (0 = off), Park stops a rail." }),
+          j.press ? el("p", { class: "small", text: "Last run " + String(j.press.at || "").replace("T", " ").slice(0, 16) + " UTC · " + (j.press.posted || 0) + " posted · " + ((j.press.item && j.press.item.headline) || "") }) : el("p", { class: "small muted", text: "The press has not run yet." }),
           table(["Platform", "Handle", "Posts a week", "State", ""], (j.rails || []).map(function (r) {
             var h = el("input", { value: r.handle, placeholder: "no account yet" }), n = el("input", { type: "number", value: String(r.per_week), style: "max-width:80px" });
-            return el("tr", {}, [el("td", { text: r.label }), el("td", {}, [h]), el("td", {}, [n]), el("td", { class: "small", text: r.parked ? "parked" : r.handle ? "on" : "on (waiting for account)" }),
+            var p = pr[r.rail], st = r.parked ? "parked" : p ? (p.status === "ok" || p.status === "done" ? "on · last post ok" : p.status === "not_due" ? "on" : p.status === "error" ? "error" : p.status === "waiting" ? "on (waiting for account)" : p.status) : r.handle ? "on" : "on (waiting for account)";
+            var note = p && p.status !== "ok" && p.status !== "done" && p.status !== "not_due" ? p.detail : p && p.url ? p.url : "";
+            return el("tr", {}, [el("td", { text: r.label }), el("td", {}, [h]), el("td", {}, [n]), el("td", { class: "small" }, [el("span", { class: st === "error" ? "bad" : "", text: st }), note ? el("div", { class: "muted", style: "word-break:break-all", text: note }) : null]),
               el("td", {}, [el("button", { class: "btn small alt", text: "Save", on: { click: function () { api("rails/save", { rail: r.rail, handle: h.value, per_week: Number(n.value), parked: r.parked }).then(function () { toast("Saved"); views.posting(); }).catch(fail); } } }), " ",
                 el("button", { class: "btn small alt", text: r.parked ? "Unpark" : "Park", on: { click: function () { api("rails/save", { rail: r.rail, handle: r.handle, per_week: r.per_week, parked: !r.parked }).then(views.posting).catch(fail); } } })])]);
           }))]));
         var rows = (j.content || []).map(function (c) {
           return el("tr", {}, [el("td", {}, [el("b", { text: c.headline }), el("div", { class: "small", text: c.body }), c.cta_url ? el("div", { class: "small muted", text: c.cta_url }) : null]), el("td", { class: "small", text: c.channels + " · " + c.desk }), el("td", { text: c.status }),
             el("td", {}, [el("button", { class: "btn small alt", text: "Copy", on: { click: function () { navigator.clipboard.writeText(c.headline + "\n\n" + c.body + (c.cta_url ? "\n" + c.cta_url : "")).then(function () { toast("Copied"); }); } } }), " ",
-              el("button", { class: "btn small alt", text: c.status === "posted" ? "Mark draft" : "Mark posted", on: { click: function () { api("content/status", { item_id: c.item_id, status: c.status === "posted" ? "draft" : "posted" }).then(views.posting).catch(fail); } } }), " ",
+              c.status === "draft" ? el("button", { class: "btn small", text: "Queue for auto-post", on: { click: function () { api("content/status", { item_id: c.item_id, status: "queued" }).then(function () { toast("Queued: the press posts it on its next run"); views.posting(); }).catch(fail); } } }) : null, c.status === "draft" ? " " : null,
+              el("button", { class: "btn small alt", text: c.status === "draft" ? "Mark posted" : "Mark draft", on: { click: function () { api("content/status", { item_id: c.item_id, status: c.status === "draft" ? "posted" : "draft" }).then(views.posting).catch(fail); } } }), " ",
               el("button", { class: "btn small danger", text: "Delete", on: { click: function () { if (confirm("Delete this draft?")) api("content/delete", { item_id: c.item_id }).then(views.posting).catch(fail); } } })])]);
         });
         pane.appendChild(card("Content drafts", [rows.length ? table(["Draft", "Where", "Status", ""], rows) : el("p", { class: "muted", text: "No drafts." })]));

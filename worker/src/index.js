@@ -488,7 +488,10 @@ async function adminApi(env, ctx, request, url, path) {
     case "posting": {
       const rails = (await DB.prepare("SELECT * FROM rails ORDER BY rail").all()).results;
       const content = (await DB.prepare("SELECT * FROM content ORDER BY created_at DESC LIMIT 100").all()).results;
-      return json({ ok: true, rails, content });
+      const pr = await DB.prepare("SELECT v FROM settings WHERE k = 'press_last'").first();
+      let press = null;
+      try { press = pr ? JSON.parse(pr.v) : null; } catch { press = null; }
+      return json({ ok: true, rails, content, press });
     }
     case "rails/save": {
       const r = await DB.prepare("UPDATE rails SET handle = ?, per_week = ?, parked = ?, updated_at = ? WHERE rail = ?")
@@ -504,7 +507,8 @@ async function adminApi(env, ctx, request, url, path) {
       return json({ ok: true, item_id: id });
     }
     case "content/status":
-      await DB.prepare("UPDATE content SET status = ?, posted_at = ? WHERE item_id = ?").bind(body.status === "posted" ? "posted" : "draft", body.status === "posted" ? nowIso() : "", String(body.item_id || "")).run();
+      // queued = the press posts it on its next run (oldest first), then marks it posted
+      await DB.prepare("UPDATE content SET status = ?, posted_at = ? WHERE item_id = ?").bind(["posted", "queued"].includes(body.status) ? body.status : "draft", body.status === "posted" ? nowIso() : "", String(body.item_id || "")).run();
       return json({ ok: true });
     case "content/delete":
       await DB.prepare("DELETE FROM content WHERE item_id = ?").bind(String(body.item_id || "")).run();

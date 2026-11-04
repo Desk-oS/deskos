@@ -27,7 +27,7 @@ h1{font-size:34px;line-height:1.2;margin:0 0 12px}h2{font-size:22px;margin:28px 
 label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
 input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
 textarea{min-height:90px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>*{flex:1 1 180px}
-.muted{color:var(--mut)}.small{font-size:13px}.note{background:#fff8e6;border:1px solid #f1d9a6;border-radius:10px;padding:12px 14px}
+.muted{color:var(--mut)}.bad{color:var(--bad);font-weight:600}.small{font-size:13px}.note{background:#fff8e6;border:1px solid #f1d9a6;border-radius:10px;padding:12px 14px}
 .ok-box{background:#e9f6ee;border:1px solid #b9e0c6;border-radius:10px;padding:12px 14px}.err-box{background:#fdecea;border:1px solid #f5c2bd;border-radius:10px;padding:12px 14px}
 table{width:100%;border-collapse:collapse;background:#fff}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}th{font-size:12px;text-transform:uppercase;color:var(--mut)}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}.tabs button{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}

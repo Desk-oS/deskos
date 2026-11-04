@@ -45,6 +45,18 @@ Without the first three the Worker fails closed (`/health` 503, pages 503).
 ## Daily rhythm
 
 - **04:20 UTC** GitHub Actions `harvest.yml`: `harvest/harvest.py` reads every source in `worker/src/sources.json`, keeps open notices, writes them to D1 `notices` (INSERT OR IGNORE, per-source caps), records each source in `source_runs`, prunes closed notices, and stores `harvest_last` + `harvest_counts` in `settings`. Sources are fetched four at a time; slow national portals (eTenders ZA, PPIP Kenya) get 150 seconds and keep what arrived (newest days first). A failing source is recorded and skipped; the run fails only if no source works. `--only` runs keep the other sources' last results in the console. Console → Overview → Tender harvest shows each source. First load: run the workflow by hand with **backfill** ticked. `SAM_API_KEY` (free, from a SAM.gov account) adds US federal notices.
+- **Right after the harvest** (same job, seconds) `press/press.py --live` posts one item: the oldest post queued in the console (Posting → *Queue for auto-post*), otherwise today's country spotlight (countries with 10+ open notices, rotating daily; real count, sources and the `/tenders/<cc>` link). A rail posts when its secret exists, it is not parked, and its *Posts a week* pace says it is due; it never gets the same item twice. State: D1 settings `press_ledger` and `press_last` (shown on the Posting tab). One failing rail never stops the others, but it turns the run red so GitHub emails the owner. Switch the whole press off with the repo variable `DESKOS_PRESS=off`. Test post: run *harvest* by hand with *skip harvest* ticked and *press* = `test`.
+
+  | Rail | GitHub secret (variable) | Notes |
+  |---|---|---|
+  | Bluesky | `DESKOS_BSKY_ID`, `DESKOS_BSKY_PASS` (app password) | link card |
+  | Mastodon | `DESKOS_MASTODON_TOKEN` (`DESKOS_MASTODON_INSTANCE`, default mastodon.social) | hashtags |
+  | Nostr | `DESKOS_NOSTR_NSEC` | kind-1 note to 5 relays; ok if any relay accepts |
+  | Discord | `DESKOS_DISCORD_WEBHOOK` | the DeskOS server channel |
+  | Facebook page | `DESKOS_BUFFER_KEY` | Buffer account deskos@; posts at once (shareNow) |
+  | Pinterest | `DESKOS_BUFFER_KEY` (`DESKOS_PINBOARD`, `DESKOS_PIN_IMAGE`) | waits until the account has a board and a card image URL is set |
+
+  Not automated, and why: Tumblr (needs an OAuth user token, only the app key exists), DEV (needs an API key from Settings → Extensions), Reddit (API app approval; promo posts break subreddit rules), Medium (no new API tokens), Quora (no API), itch.io (read-only API), X (owner rule). Buffer's Mastodon channel is left unused so Mastodon never gets a post twice.
 - **05:00 UTC** daily cycle: each tender desk gets up to 10 (free, one region, own country first) or 40 (Pro: chosen regions, sources and keywords) new notices by one INSERT … SELECT from `notices`; if the harvest is older than 36 h, the World Bank API is used instead (one request per region, cached for the day) → Pro scoring with each buyer's own key (max 15 desks) → Pro digests → one OSM hunt → first touches → licence expiry → pruning.
 - **Every 20 minutes** the outbox drains within lane caps (Gmail: 12 cold, 40 transactional per day, 10 per hour).
 - If Gmail pushes back (quota, auth), the lane pauses itself and the console Mail tab shows why; press **Resume**.
