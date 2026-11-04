@@ -18,6 +18,7 @@ import os
 import secrets
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -58,7 +59,15 @@ def _post(url: str, header: str, form: dict | None = None) -> str:
 def tumblr_start(state_file: str) -> str:
     ck, cs = os.environ["DESKOS_TUMBLR_CONSUMER_KEY"], os.environ["DESKOS_TUMBLR_CONSUMER_SECRET"]
     url = f"{TUMBLR}/request_token"
-    body = dict(urllib.parse.parse_qsl(_post(url, auth_header("POST", url, {}, ck, cs))))
+    # ask for our callback explicitly (Tumblr fixes the return address when the token is made); an app whose default
+    # callback is elsewhere refuses it, and then the app default is used
+    cb = os.environ.get("DESKOS_TUMBLR_CALLBACK", "https://deskos.deskos.workers.dev/tumblr/callback")
+    try:
+        body = dict(urllib.parse.parse_qsl(_post(url, auth_header("POST", url, {}, ck, cs, extra={"oauth_callback": cb}))))
+    except urllib.error.HTTPError as e:
+        if e.code != 400:
+            raise
+        body = dict(urllib.parse.parse_qsl(_post(url, auth_header("POST", url, {}, ck, cs))))
     with open(state_file, "w") as f:
         json.dump({"token": body["oauth_token"], "secret": body["oauth_token_secret"], "at": int(time.time())}, f)
     os.chmod(state_file, 0o600)
