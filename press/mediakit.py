@@ -112,15 +112,26 @@ class Canvas:
     def header(self, kicker: str = "") -> int:
         m, s = self.m, self.s
         hs = 34 if self.shape == "wide" else s(40)
-        self.d.rectangle([m, m, m + s(110), m + s(10)], fill=self.p["acc"])
-        self.text((m, m + s(26)), self.b["name"], hs, True)
+        logo = self.b.get("logo")
+        if logo and (HERE / logo).is_file():  # optional brand mark (a square PNG) before the wordmark
+            ls = round(hs * 1.9)
+            mark = Image.open(HERE / logo).convert("RGBA").resize((ls, ls), Image.LANCZOS)
+            self.im.paste(mark, (m, m), mark)
+            self.text((m + ls + s(22), m + (ls - hs) // 2 - s(4)), self.b["name"], hs, True)
+            if self.b.get("tagline"):
+                self.text((m + ls + s(22), m + (ls - hs) // 2 + hs + s(4)), self.b["tagline"], round(hs * 0.55), False, "mut")
+            hs_block = ls
+        else:
+            self.d.rectangle([m, m, m + s(110), m + s(10)], fill=self.p["acc"])
+            self.text((m, m + s(26)), self.b["name"], hs, True)
+            hs_block = s(26) + hs
         if kicker:
             f = font(self.b, round(hs * 0.62), True)
             tw = self.d.textlength(kicker, font=f)
             x0, y0 = self.W - m - tw - s(36), m + s(22)
             self.d.rounded_rectangle([x0, y0, self.W - m, y0 + round(hs * 0.62) + s(24)], radius=s(18), outline=self.p["mut"], width=2)
             self.d.text((x0 + s(18), y0 + s(10)), kicker, font=f, fill=self.p["mut"])
-        return m + s(26) + hs + s(30)
+        return m + hs_block + s(30)
 
     def footer(self, left: str, right: str = "") -> int:
         m, s = self.m, self.s
@@ -196,7 +207,8 @@ def render(layout: str, shape: str, data: dict, brand: dict | None = None) -> by
             y = top - 6
             c.text((m, y), num, ns, True)
             y += round(ns * 1.08)
-            y = c.block(m, y, label, 38, colw, True, max_lines=2, lh=1.15) + 10
+            ls = fit_size(c.d, label, brand, colw, 38, 28, max_lines=2)  # shrink a long label before cutting it
+            y = c.block(m, y, label, ls, colw, True, max_lines=2, lh=1.15) + 10
             c.block(m, y, sub, 24, colw, False, "mut", max_lines=3)
             _rows(c, m + colw + 40, top - 4, W - m - (m + colw + 40), bottom - 26, data.get("rows", []), data.get("rows_title", ""), 23, 3)
         else:
