@@ -41,6 +41,7 @@ export function makeEnv(over = {}) {
     DESKOS_LICENSE_SECRET: "licence-secret-0123456789-abcdef",
     PUBLIC_URL: "https://deskos.test",
     SUPPORT_EMAIL: "help@deskos.test",
+    OUTREACH_START: "2020-01-01", // outreach v2 ramp at full (50/day) in tests unless a test sets it
     ...over,
   };
 }

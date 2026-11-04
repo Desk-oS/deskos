@@ -13,7 +13,7 @@ import {
   nowIso, openSecret, publicUrl, safeEqual, sealSecret, setCookie, signLicence, text, today, verifyLicence,
 } from "./lib.js";
 import * as mail from "./mail.js";
-import { firstTouch, mailOpts, queueFirstTouches, sendDeskLink, unsubscribeUrl } from "./outreach.js";
+import { checkReplies, firstTouch, mailOpts, queueFirstTouches, sendDeskLink, unsubscribeUrl } from "./outreach.js";
 import {
   FAVICON_SVG, adminLoginPage, adminShell, deskPage, freePage, guidePage, guidesIndex, landingPage, linkProblemPage, lostPage, messagePage, orderPage, startPage, sourcesPage, tendersCountry, tendersIndex, termsPage,
 } from "./pages.js";
@@ -454,7 +454,7 @@ async function adminApi(env, ctx, request, url, path) {
       await DB.batch([
         DB.prepare("INSERT OR IGNORE INTO dnc (entry, reason, created_at) VALUES (?, 'owner', ?)").bind(e, nowIso()),
         DB.prepare("UPDATE leads SET status = 'dnc', updated_at = ? WHERE email = ? OR email LIKE ?").bind(nowIso(), e, `%@${e}`),
-        DB.prepare("UPDATE outbox SET status = 'failed', error = 'dnc' WHERE status = 'queued' AND kind = 'first' AND (to_email = ? OR to_email LIKE ?)").bind(e, `%@${e}`),
+        DB.prepare("UPDATE outbox SET status = 'failed', error = 'dnc' WHERE status = 'queued' AND kind IN ('first','follow','nudge') AND (to_email = ? OR to_email LIKE ?)").bind(e, `%@${e}`),
       ]);
       return json({ ok: true });
     }
@@ -519,9 +519,9 @@ async function adminApi(env, ctx, request, url, path) {
         { name: "DESKOS_ADMIN_TOKEN", ok: String(env.DESKOS_ADMIN_TOKEN || "").length >= 24, note: "API token for scripts and CI (header X-DeskOS-Admin-Token)." },
         { name: "DESKOS_OWNER_PASSWORD", ok: String(env.DESKOS_OWNER_PASSWORD || "").length >= 16, note: "Console login password." },
         { name: "DESKOS_LICENSE_SECRET", ok: String(env.DESKOS_LICENSE_SECRET || "").length >= 24, note: "Signs desk links, licence keys and unsubscribe links; encrypts AI keys. Never change it once desks exist." },
-        { name: "Mail lane (MAILBOXES + MAILBOX_GM1_USER/PASS)", ok: lanes.length > 0, note: lanes.length ? `Lane ${lanes[0].id}: ${lanes[0].user}` : "Gmail app password lane for desk links, licences, digests and first touches." },
+        { name: "Mail lane (MAILBOXES + MAILBOX_GM1_USER/PASS)", ok: lanes.length > 0, note: lanes.length ? lanes.map((l) => `Lane ${l.id}: ${l.user}`).join(" · ") : "Gmail app password lane for desk links, licences, digests and first touches." },
         { name: "POSTAL_ADDRESS", ok: String(env.POSTAL_ADDRESS || "").trim().length >= 10, note: "Required in every first-touch email. Without it no cold email is sent." },
-        { name: "AUTO_OUTREACH", ok: env.AUTO_OUTREACH === "on", note: "on = the daily cycle queues first touches (cap COLD_DAILY, now " + (env.COLD_DAILY || 12) + ")." },
+        { name: "AUTO_OUTREACH", ok: env.AUTO_OUTREACH === "on", note: "on = the daily cycle queues the outreach sequence (link-free first touch, links on reply or day 7, last nudge day 14) within the ramp 10/25/50 a day and COLD_DAILY (now " + (env.COLD_DAILY || 50) + ")." },
         ...Object.values(PRODUCTS).map((p) => ({ name: `WHOP_URL_${p.env}`, ok: Boolean(checkoutUrl(env, p.id)), note: `${p.name} (${p.price}) checkout link. Without it the page says checkout opens soon. Plan id(s): WHOP_PLAN_${p.env}.` })),
         { name: "OWNER_EMAIL", ok: Boolean(env.OWNER_EMAIL || env.SUPPORT_EMAIL), note: "Where intake forms for paid services are sent (falls back to SUPPORT_EMAIL)." },
         { name: "WHOP_WEBHOOK_SECRET", ok: Boolean(env.WHOP_WEBHOOK_SECRET), note: "Verifies Whop webhooks at /hook/whop. Without it the webhook refuses everything." },
@@ -911,6 +911,10 @@ async function scheduled(event, env, ctx) {
       return;
     }
     ctx.waitUntil(mail.processOutbox(env, mailOpts(env)).catch((er) => console.error("mail", er && er.message)));
+    // outreach v2: once an hour, read replies and bounces (read-only IMAP); a real reply gets the links in-thread
+    if (new Date(event.scheduledTime || Date.now()).getUTCMinutes() < 20 && String(env.AUTO_OUTREACH || "off") === "on") {
+      ctx.waitUntil(checkReplies(env).then((r) => { if (r.replies || r.stops || r.bounced || r.errors.length) console.log("replies", JSON.stringify(r)); }).catch((er) => console.error("replies", er && er.message)));
+    }
 }
 
 async function unsubscribe(env, url) {
@@ -922,7 +926,7 @@ async function unsubscribe(env, url) {
     await env.DB.batch([
       env.DB.prepare("INSERT OR IGNORE INTO dnc (entry, reason, created_at) VALUES (?, 'unsubscribe_link', ?)").bind(em, at),
       env.DB.prepare("INSERT OR IGNORE INTO mail_suppress (email, reason, at) VALUES (?, 'unsubscribed', ?)").bind(em, at),
-      env.DB.prepare("UPDATE outbox SET status = 'failed', error = 'unsubscribed' WHERE to_email = ? AND status = 'queued' AND kind = 'first'").bind(em),
+      env.DB.prepare("UPDATE outbox SET status = 'failed', error = 'unsubscribed' WHERE to_email = ? AND status = 'queued' AND kind IN ('first','follow','nudge')").bind(em),
       env.DB.prepare("UPDATE leads SET status = 'dnc', updated_at = ? WHERE email = ?").bind(at, em),
     ]);
   }

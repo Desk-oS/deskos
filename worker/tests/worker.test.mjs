@@ -5,7 +5,7 @@ import worker, { CAPS, createUnit, dailyCycle } from "../src/index.js";
 import { makeCalc } from "../src/calc.js";
 import { DESKS } from "../src/catalog.js";
 import { hunt, buildQuery } from "../src/hunt.js";
-import { queueFirstTouches, firstTouch } from "../src/outreach.js";
+import { queueFirstTouches, firstTouch, checkReplies, decodeBody, ownWords, isStop, outreachRamp, brakeReason } from "../src/outreach.js";
 import { openSecret, verifyLicence } from "../src/lib.js";
 import * as mail from "../src/mail.js";
 import { adminHeaders, armMail, ctx, makeEnv, mimeText, mockFetch, req, signWhop, wbPayload } from "./helpers.mjs";
@@ -358,7 +358,7 @@ test("OpenStreetMap hunt stores only listed facts and falls back across mirrors"
   assert.equal(again.added, 0);
   assert.match(buildQuery("tender_esg", "KE"), /ISO3166-1"="KE"/);
 });
-test("first touches need a lane and a postal address, carry unsubscribe + postal, and never repeat", async () => {
+test("first touches need a lane and a postal address, carry NO links (reply stop + postal), and never repeat", async () => {
   await hunt(env, "dmc_b2b", "BW", { fetch: mockFetch([["https://overpass-api.de/", () => overpass]]) });
   env.AUTO_OUTREACH = "on";
   assert.match((await queueFirstTouches(env)).reason, /no mail lane/);
@@ -370,8 +370,10 @@ test("first touches need a lane and a postal address, carry unsubscribe + postal
   const ob = env.DB.one("SELECT * FROM outbox WHERE kind = 'first'");
   assert.match(ob.body, /came across Galaxy Travel on OpenStreetMap/);
   assert.doesNotMatch(ob.body, /World Bank/); // the safari desk has no feed: none is claimed
-  assert.match(ob.body, /\/free\/safari-margin/);
-  assert.match(ob.body, /unsubscribe\?e=sales%40galaxy\.test&t=[0-9a-f]{32}/);
+  assert.doesNotMatch(ob.body, /https?:\/\/|www\.|\.xlsx|\/free\/|unsubscribe\?/); // v2: no links at all in T1
+  assert.match(ob.body, /reply to this email and I will send you the link/);
+  assert.match(ob.body, /cheat sheet on safari quote margins/);
+  assert.match(ob.body, /Reply "stop"/);
   assert.match(ob.body, /PO Box 1, Harare/);
   assert.doesNotMatch(ob.body, /pre-?loaded|live intelligence|guarantee/i);
   await mail.processOutbox(env, { isBlocked: async () => false, unsubscribeUrl: async () => "https://deskos.test/unsubscribe?x" });
@@ -412,14 +414,118 @@ test("tender first touch names a real open notice in the firm's own country; cus
   const t = firstTouch(env, lead, notices);
   assert.match(t.subject, /Eng Co: 2 open tenders in Kenya today/);
   assert.match(t.body, /there are 2 open public tenders for Kenya across the sources DeskOS reads\. The next one to close \(World Bank\):/);
-  assert.match(t.body, /"Rural water supervision" \(Ministry of Water\), deadline 2099-01-15\nhttps:\/\/x\/b/); // soonest open deadline, own country only
+  assert.match(t.body, /"Rural water supervision" \(Ministry of Water\), deadline 2099-01-15\n/); // soonest open deadline, own country only
+  assert.doesNotMatch(t.body, /https?:\/\//); // v2: the notice is named, not linked
   assert.doesNotMatch(t.body, /Ugandan notice|Closed notice/);
   const quiet = firstTouch(env, lead, []);
   assert.doesNotMatch(quiet.body, /there (is|are) \d+ open/); // no count is claimed without data
-  assert.match(quiet.body, /bid-no-bid-scorecard\.xlsx/);
+  assert.match(quiet.body, /bid \/ no-bid scorecard \(an Excel sheet\)/);
+  assert.doesNotMatch(quiet.body, /https?:\/\//);
   const c = firstTouch(env, { name: "Freight Co", desk: "customs_ip", country_code: "CO", city: "", category: "logistics" });
   assert.doesNotMatch(c.body, /World Bank/);
-  assert.match(c.body, /\/free\/landed-cost/);
+  assert.match(c.body, /landed-cost sums, which I can send/);
+  assert.doesNotMatch(c.body, /https?:\/\//);
+});
+const iso = () => new Date().toISOString();
+test("v2 sequence: T2 on day 7 with the links, T3 on day 14, same box, threaded; then never again", async () => {
+  await hunt(env, "dmc_b2b", "BW", { fetch: mockFetch([["https://overpass-api.de/", () => overpass]]) });
+  const sent = armMail(env);
+  env.MAILBOXES = '[{"id":"gm1","cold":30,"transactional":40,"hourly":60},{"id":"gm2","cold":30,"transactional":40,"hourly":60}]';
+  env.MAILBOX_GM2_USER = "two@gmail.test"; env.MAILBOX_GM2_PASS = "efghefghefghefgh";
+  env.AUTO_OUTREACH = "on"; env.POSTAL_ADDRESS = "PO Box 1, Harare, Zimbabwe";
+  assert.equal((await queueFirstTouches(env)).queued, 1);
+  env.DB.db.exec("UPDATE outbox SET lane = 'gm2' WHERE kind = 'first'"); // pretend box 2 took it
+  env.DB.db.exec("UPDATE outbox SET status = 'sent', message_id = '<t1@gmail.test>', sent_at = '" + new Date(Date.now() - 3 * 864e5).toISOString() + "' WHERE kind = 'first'");
+  let q = await queueFirstTouches(env);
+  assert.equal(q.follows, 0); // day 3: nothing
+  env.DB.db.exec("UPDATE outbox SET sent_at = '" + new Date(Date.now() - 8 * 864e5).toISOString() + "' WHERE kind = 'first'");
+  q = await queueFirstTouches(env);
+  assert.equal(q.follows, 1);
+  await mail.processOutbox(env, { isBlocked: async () => false, unsubscribeUrl: async () => "https://deskos.test/unsubscribe?x" });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].from, "two@gmail.test"); // same box as T1
+  assert.match(sent[0].mime, /In-Reply-To: <t1@gmail\.test>/);
+  assert.match(sent[0].mime, /Subject: Re: /);
+  const t2 = mimeText(sent[0].mime);
+  assert.match(t2, /https:\/\/deskos\.test\/start\?desk=dmc_b2b&country=BW/);
+  assert.match(t2, /\/free\/safari-margin/);
+  assert.match(t2, /Reply "stop"/);
+  assert.equal(env.DB.one("SELECT status FROM leads WHERE email = 'sales@galaxy.test'").status, "followed");
+  assert.equal((await queueFirstTouches(env)).nudges, 0); // T3 waits 7 more days
+  env.DB.db.exec("UPDATE outbox SET sent_at = '" + new Date(Date.now() - 8 * 864e5).toISOString() + "' WHERE kind = 'follow'");
+  assert.equal((await queueFirstTouches(env)).nudges, 1);
+  await mail.processOutbox(env, { isBlocked: async () => false });
+  assert.equal(sent[1].from, "two@gmail.test");
+  assert.match(mimeText(sent[1].mime), /I will not write again/);
+  assert.equal(env.DB.one("SELECT status FROM leads WHERE email = 'sales@galaxy.test'").status, "done");
+  env.DB.db.exec("UPDATE outbox SET sent_at = '2020-01-01T00:00:00Z'");
+  const last = await queueFirstTouches(env);
+  assert.equal(last.follows + last.nudges + last.queued, 0); // three emails, ever
+});
+test("v2 ramp 10/25/50 from 5 Nov 2026 caps the day; brake on bounces and stops", async () => {
+  assert.equal(outreachRamp(Date.parse("2026-11-04T23:00:00Z")), 0);
+  assert.equal(outreachRamp(Date.parse("2026-11-05T00:00:00Z")), 10);
+  assert.equal(outreachRamp(Date.parse("2026-11-12T00:00:00Z")), 25);
+  assert.equal(outreachRamp(Date.parse("2026-11-19T00:00:00Z")), 50);
+  assert.equal(brakeReason(19, 9, 9), "");
+  assert.equal(brakeReason(40, 2, 1), "");
+  assert.match(brakeReason(40, 3, 0), /bounces/);
+  assert.match(brakeReason(40, 0, 2), /stop/);
+  armMail(env);
+  env.AUTO_OUTREACH = "on"; env.POSTAL_ADDRESS = "PO Box 1, Harare, Zimbabwe";
+  env.OUTREACH_START = "2099-01-01";
+  assert.match((await queueFirstTouches(env)).reason, /cap/); // before the start: nothing
+  env.OUTREACH_START = "2020-01-01";
+  const old = new Date(Date.now() - 2 * 864e5).toISOString(); // sent earlier this week: not today's ramp
+  for (let i = 0; i < 20; i++) env.DB.db.exec(`INSERT INTO outbox (to_email, subject, body, kind, status, created_at, sent_at) VALUES ('p${i}@x.test', 's', 'b', 'first', 'sent', '${old}', '${old}')`);
+  for (let i = 0; i < 2; i++) env.DB.db.exec(`INSERT INTO mail_suppress (email, reason, at) VALUES ('p${i}@x.test', 'bounced', '${iso()}')`);
+  assert.match((await queueFirstTouches(env)).brake || "", /bounces/);
+});
+test("v2 replies: stop is honoured, a real reply gets the links in-thread, out-of-office is ignored, bounces suppress", async () => {
+  armMail(env);
+  env.AUTO_OUTREACH = "on"; env.POSTAL_ADDRESS = "PO Box 1, Harare, Zimbabwe";
+  const now = iso();
+  const lead = (id, email) => {
+    env.DB.db.exec(`INSERT INTO leads (lead_id, name, email, desk, country_code, source, status, created_at, updated_at) VALUES ('${id}', 'Firm ${id}', '${email}', 'customs_ip', 'KE', 'osm', 'contacted', '${now}', '${now}')`);
+    env.DB.db.exec(`INSERT INTO outbox (to_email, subject, body, kind, ref, status, lane, message_id, created_at, sent_at) VALUES ('${email}', 'Firm ${id}: hello', 'b', 'first', '${id}', 'sent', 'gm1', '<${id}@gmail.test>', '${now}', '${now}')`);
+  };
+  lead("a", "yes@a.test"); lead("b", "stop@b.test"); lead("c", "ooo@c.test"); lead("d", "gone@d.test"); lead("e", "quiet@e.test");
+  const inbox = {
+    "yes@a.test": "Content-Type: multipart/alternative; boundary=\"XyZ123456\"\r\n\r\n--XyZ123456\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+      + Buffer.from("Sounds useful, please send it.\r\n\r\nOn Tue, 4 Nov 2026 at 10:00, DeskOS <box@gmail.test> wrote:\r\n> Not interested? Reply \"stop\"").toString("base64") + "\r\n--XyZ123456--",
+    "stop@b.test": "Stop please.\r\n\r\n> Hello",
+    "ooo@c.test": "I am out of the office until Monday with limited access to email.\r\n> Not interested? Reply \"stop\" and I will not write again.",
+    "mailer-daemon": "Delivery to the following recipient failed permanently:\r\n\r\n     gone@d.test\r\n",
+  };
+  const keys = Object.keys(inbox);
+  const fake = {
+    examine: async () => ({}), logout: async () => {},
+    uidSearch: async (c) => { const m = c.match(/FROM "([^"]+)"/); const i = keys.indexOf(m && m[1]); return i >= 0 ? [i + 1] : []; },
+    fetchText: async (uids) => uids.map((u) => ({ uid: u, text: inbox[keys[u - 1]] })),
+  };
+  const r = await checkReplies(env, { open: async () => fake });
+  assert.deepEqual([r.replies, r.linked, r.stops, r.bounced, r.errors.length], [1, 1, 1, 1, 0]);
+  const st = Object.fromEntries(env.DB.rows("SELECT lead_id, status FROM leads").map((x) => [x.lead_id, x.status]));
+  assert.deepEqual([st.a, st.b, st.c, st.d, st.e], ["replied", "dnc", "contacted", "bounced", "contacted"]);
+  assert.ok(env.DB.one("SELECT 1 AS x FROM dnc WHERE entry = 'stop@b.test'"));
+  const link = env.DB.one("SELECT * FROM outbox WHERE kind = 'link'");
+  assert.equal(link.to_email, "yes@a.test");
+  assert.equal(link.subject, "Re: Firm a: hello");
+  assert.match(link.body, /\/free\/landed-cost/);
+  const sent = armMail(env);
+  await mail.processOutbox(env, { isBlocked: async () => false });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].mime, /In-Reply-To: <a@gmail\.test>/);
+  assert.doesNotMatch(sent[0].mime, /List-Unsubscribe/); // an answer, not cold mail
+});
+test("v2 reply parsing: own words only, never the quoted footer", () => {
+  assert.equal(ownWords("Yes please\n\nOn Tue, 4 Nov 2026, DeskOS <a@b.c> wrote:\n> Reply \"stop\""), "Yes please");
+  assert.equal(isStop(ownWords("Great, send it\n> Not interested? Reply \"stop\" and I will not write again.")), false);
+  assert.equal(isStop("No thanks"), true);
+  assert.equal(isStop("Please remove me from your list"), true);
+  assert.equal(isStop("Sure, why not"), false);
+  assert.equal(decodeBody("Hello=20there=\r\nfriend"), "Hello therefriend");
+  assert.match(decodeBody("Content-Type: multipart/alternative; boundary=\"abcdef12\"\r\n\r\n--abcdef12\r\nContent-Type: text/html\r\n\r\n<div>Yes <b>please</b></div><blockquote>stop</blockquote>\r\n--abcdef12--"), /^Yes please/);
 });
 test("unsubscribe link adds to DNC and suppression; a forged link does nothing", async () => {
   const { unsubscribeUrl } = await import("../src/outreach.js");

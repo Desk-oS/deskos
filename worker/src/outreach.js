@@ -1,8 +1,13 @@
-// Outreach: one honest first touch per business found on OpenStreetMap, plus buyer emails.
+// Outreach v2 (owner 2026-11-04): an honest sequence per business found on OpenStreetMap, plus buyer emails.
+//   T1   plain text, NO links, no attachments; ends "reply and I will send the link".
+//   link a real reply gets the links at once, in the same thread, from the same box (checkReplies, hourly).
+//   T2   day 7 with no reply: the links, threaded.   T3  day 14: one last short nudge.   Then never again.
+// Daily cap (T1+T2+T3) ramps 10 -> 25 -> 50 from 5 Nov 2026; the brake pauses new T1s on bounces > 5% or stops > 3%.
 import { DESKS, SOURCE_COUNT, countryName, sourceShort } from "./catalog.js";
 import { countryNotices } from "./feeds.js";
-import { clip, hmacHex, nowIso, publicUrl, today } from "./lib.js";
+import { clip, hmacHex, nowIso, publicUrl } from "./lib.js";
 import * as mail from "./mail.js";
+import { ImapSession, imapDate, quote } from "./imap.js";
 
 export async function isBlocked(db, email) {
   const em = String(email || "").trim().toLowerCase();
@@ -45,8 +50,6 @@ export function openForCountry(notices, cc) {
 // and, for tender firms, a real open tender in their own country that morning, named with its source.
 export function firstTouch(env, lead, notices = []) {
   const desk = DESKS[lead.desk];
-  const base = publicUrl(env);
-  const start = `${base}/start?desk=${lead.desk}&country=${lead.country_code}`;
   const country = countryName(lead.country_code);
   const where = [lead.city, country].filter(Boolean).join(", ");
   const what = CATEGORY_WORDS[lead.category] || "business";
@@ -63,7 +66,6 @@ export function firstTouch(env, lead, notices = []) {
       middle = [
         `This morning ${open.length === 1 ? "there is one open public tender" : `there are ${many} open public tenders`} for ${country} across the sources DeskOS reads. ${open.length === 1 ? "It" : "The next one to close"} (${sourceShort(n.source || "worldbank")}):`,
         `"${clip(n.title, 160)}"${n.org ? ` (${clip(n.org, 80)})` : ""}${n.deadline ? `, deadline ${n.deadline}` : ""}`,
-        n.url,
         "",
         `Finding a notice like that with four days to go usually costs a firm its weekend, and its best people their patience. I built DeskOS so it does not have to go that way: a free desk that gathers open tenders from ${SOURCE_COUNT} public sources (World Bank, UN agencies, the EU's TED and national portals) into one place every morning, beside ten calculators for the sums otherwise done at midnight (` + desk.examples.join(", ") + ").",
       ];
@@ -72,7 +74,7 @@ export function firstTouch(env, lead, notices = []) {
       middle = [
         `Tenders for ${country} come in waves, and the one that fits your firm tends to appear in the week nobody is looking. I built DeskOS to do the looking: a free desk that reads ${SOURCE_COUNT} public tender sources every morning (World Bank, UN agencies, the EU's TED and national portals) and keeps what is open beside ten calculators for tender sums (${desk.examples.join(", ")}).`,
         "",
-        `If you only want to decide faster, the free bid / no-bid scorecard may be the most useful thing in this email: ${base}/files/DeskOS-bid-no-bid-scorecard.xlsx`,
+        "If you only want to decide faster, there is also a free bid / no-bid scorecard (an Excel sheet) that I can send along with the link.",
       ];
     }
   } else if (lead.desk === "customs_ip") {
@@ -81,7 +83,7 @@ export function firstTouch(env, lead, notices = []) {
       "You may know the moment: the quote went out clean, then the container sat two days longer than planned, or the duty and VAT came out different from what the client was told, and the margin quietly disappeared.",
       "",
       `I built DeskOS for ${desk.audience}: a free web desk with ten working calculators (${desk.examples.join(", ")}), each showing its formula, and the same calculators as an Excel workbook.`,
-      `There is also a free one-page cheat sheet on the order of landed-cost sums: ${base}/free/landed-cost`,
+      "There is also a free one-page cheat sheet on the order of landed-cost sums, which I can send along with the link.",
     ];
   } else {
     subject = `${name}: price the trip so the profit survives it`;
@@ -89,31 +91,109 @@ export function firstTouch(env, lead, notices = []) {
       "A safari quote can look healthy on paper and still lose money once operator commission, park fees, levies and the exchange rate have each had their turn.",
       "",
       `I built DeskOS for ${desk.audience}: a free web desk with ten working calculators (${desk.examples.join(", ")}), each showing its formula, and the same calculators as an Excel workbook.`,
-      `There is also a free cheat sheet on safari quote margins: ${base}/free/safari-margin`,
+      "There is also a free cheat sheet on safari quote margins, which I can send along with the link.",
     ];
   }
   const body = [
     `Hello ${name} team,`, "", found, "", ...middle, "",
-    `It is free, needs no card, and takes a minute: ${start}`,
-    `Or look at a sample desk first: ${base}/sample/${lead.desk}`, "",
-    "If this is not for you, no reply is needed and I will not write again.", "",
+    "It is free and needs no card. If you would like to try it, just reply to this email and I will send you the link, with a sample desk to look at first.", "",
     sender, "DeskOS",
   ].join("\n");
   return { subject: clip(subject, 180), body };
 }
 
-// Queues today's first touches. Caps: COLD_DAILY (default 12) per UTC day, never more than once per address.
+// ---------------------------------------------------------------- the sequence after T1
+export const RAMP_START = "2026-11-05";
+const DAY = 864e5;
+export function outreachRamp(now = Date.now(), start = RAMP_START) {
+  const days = Math.floor((now - Date.parse(`${start}T00:00:00Z`)) / DAY);
+  return days < 0 ? 0 : days < 7 ? 10 : days < 14 ? 25 : 50;
+}
+export function brakeReason(sent, bounced, stops) {
+  if (sent < 20) return "";
+  if (bounced / sent > 0.05) return `brake: ${bounced} bounces in ${sent} sends this week (over 5%)`;
+  if (stops / sent > 0.03) return `brake: ${stops} stop replies in ${sent} sends this week (over 3%)`;
+  return "";
+}
+export const footer = (postal) => `\n\n--\nNot interested? Reply "stop" and I will not write again.\nDeskOS · ${postal}`;
+const reSubject = (s) => (/^re:/i.test(s || "") ? s : `Re: ${s || "DeskOS"}`);
+
+// The links a lead gets once they reply (or on day 7): their free desk, a sample, and the free sheet for their trade.
+export function leadLinks(env, lead) {
+  const base = publicUrl(env);
+  const desk = DESKS[lead.desk] || {};
+  const freebie = desk.feed ? ["The bid / no-bid scorecard (Excel)", `${base}/files/DeskOS-bid-no-bid-scorecard.xlsx`]
+    : lead.desk === "customs_ip" ? ["The landed-cost cheat sheet", `${base}/free/landed-cost`] : ["The safari margin cheat sheet", `${base}/free/safari-margin`];
+  return [
+    `Your free desk (a minute, no card): ${base}/start?desk=${lead.desk}&country=${lead.country_code}`,
+    `A sample desk to look at first: ${base}/sample/${lead.desk}`,
+    `${freebie[0]}: ${freebie[1]}`,
+  ];
+}
+const pain = (lead) => (DESKS[lead.desk] && DESKS[lead.desk].feed ? "watching tenders ever turns into the weekend job again"
+  : lead.desk === "customs_ip" ? "the landed-cost sums ever start eating the margin again" : "a quote ever starts eating the trip's profit again");
+
+export function linkReply(env, lead, subject) {
+  const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
+  return { subject: reSubject(subject), body: ["Thank you for writing back. Here is everything:", "", ...leadLinks(env, lead), "",
+    "If anything is unclear, just reply here and I will help.", "", sender, "DeskOS"].join("\n") };
+}
+export function followUp(env, lead, subject) {
+  const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
+  return { subject: reSubject(subject), body: [`Hello again ${clip(lead.name, 80)} team,`, "",
+    "In case it is easier to simply look, here is the link I mentioned. It is free and needs no card:", "", ...leadLinks(env, lead), "",
+    sender, "DeskOS"].join("\n") };
+}
+export function nudge(env, lead, subject) {
+  const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
+  return { subject: reSubject(subject), body: [`Last note from me, and thank you for reading. If ${pain(lead)}, your desk is here:`,
+    leadLinks(env, lead)[0].replace(/^[^:]+: /, ""), "", "I will not write again.", "", sender, "DeskOS"].join("\n") };
+}
+
+async function weekBrake(env, now) {
+  const since = new Date(now - 7 * DAY).toISOString();
+  const one = async (sql, ...b) => Number(((await env.DB.prepare(sql).bind(...b).first()) || {}).n) || 0;
+  const sent = await one("SELECT COUNT(*) AS n FROM outbox WHERE kind IN ('first','follow','nudge') AND status IN ('sent','failed') AND sent_at >= ?", since);
+  const bounced = await one("SELECT COUNT(*) AS n FROM mail_suppress WHERE reason = 'bounced' AND at >= ?", since);
+  const stops = await one("SELECT COUNT(*) AS n FROM dnc WHERE reason IN ('reply_stop', 'unsubscribe_link') AND created_at >= ?", since);
+  return brakeReason(sent, bounced, stops);
+}
+
+// Daily: T2/T3 first (owed to people already written to), then new T1s with what is left of the day's ramp.
+// Caps: the ramp, COLD_DAILY (ceiling, default 50), never more than once per address.
 export async function queueFirstTouches(env, opts = {}) {
-  const out = { queued: 0, skipped: [], reason: "" };
+  const out = { queued: 0, follows: 0, nudges: 0, skipped: [], reason: "" };
   if (String(env.AUTO_OUTREACH || "off") !== "on" && !opts.manual) { out.reason = "AUTO_OUTREACH is off"; return out; }
   if (!mail.mailArmed(env)) { out.reason = "no mail lane armed"; return out; }
   const postal = String(env.POSTAL_ADDRESS || "").trim();
   if (postal.length < 10) { out.reason = "POSTAL_ADDRESS not set (cold email must carry a postal address)"; return out; }
-  const cap = Math.max(0, Math.min(40, Number(env.COLD_DAILY || 12)));
-  const already = Number(((await env.DB.prepare("SELECT COUNT(*) AS n FROM outbox WHERE kind = 'first' AND created_at >= ?").bind(`${today()}T00:00:00`).first()) || {}).n) || 0;
+  const now = opts.now || Date.now();
+  const cap = Math.max(0, Math.min(60, Number(env.COLD_DAILY ?? 50), outreachRamp(now, env.OUTREACH_START || RAMP_START)));
+  const already = Number(((await env.DB.prepare("SELECT COUNT(*) AS n FROM outbox WHERE kind IN ('first','follow','nudge') AND created_at >= ? AND COALESCE(error, '') NOT IN ('suppressed', 'replied', 'dnc', 'unsubscribed')").bind(`${new Date(now).toISOString().slice(0, 10)}T00:00:00`).first()) || {}).n) || 0;
   let room = Math.min(cap - already, opts.max || 99);
+  out.cap = cap;
   if (room <= 0) { out.reason = "daily cold cap reached"; return out; }
-  const leads = (await env.DB.prepare("SELECT * FROM leads WHERE status = 'new' AND email != '' ORDER BY created_at LIMIT ?").bind(Math.min(room * 2, 30)).all()).results || [];
+  // T2 (day 7, the links) and T3 (day 14, last nudge)
+  const due = new Date(now - 7 * DAY).toISOString();
+  for (const [from, kind, to, make] of [["contacted", "first", "followed", followUp], ["followed", "follow", "done", nudge]]) {
+    if (room <= 0) break;
+    const rows = (await env.DB.prepare(`SELECT l.*, (SELECT subject FROM outbox f WHERE f.ref = l.lead_id AND f.kind = 'first' AND f.status = 'sent' ORDER BY f.id DESC LIMIT 1) AS first_subject
+      FROM leads l JOIN outbox o ON o.ref = l.lead_id AND o.kind = ? AND o.status = 'sent'
+      WHERE l.status = ? AND o.sent_at < ? ORDER BY o.sent_at LIMIT ?`).bind(kind, from, due, room).all()).results || [];
+    for (const l of rows) {
+      if (room <= 0) break;
+      const to_ = l.email.toLowerCase();
+      const t = make(env, l, l.first_subject || l.name);
+      const id = (await isBlocked(env.DB, to_)) ? null
+        : await mail.enqueue(env, { to: to_, subject: t.subject, body: make === nudge ? `${t.body}\nDeskOS · ${postal}` : `${t.body}${footer(postal)}`, kind: make === nudge ? "nudge" : "follow", ref: l.lead_id });
+      await env.DB.prepare("UPDATE leads SET status = ?, updated_at = ? WHERE lead_id = ?").bind(id ? to : "done", nowIso(), l.lead_id).run();
+      if (id) { room--; if (make === nudge) out.nudges++; else out.follows++; }
+    }
+  }
+  if (room <= 0) return out;
+  const brake = await weekBrake(env, now);
+  if (brake) { out.reason = brake; out.brake = brake; return out; }
+  const leads = (await env.DB.prepare("SELECT * FROM leads WHERE status = 'new' AND email != '' ORDER BY created_at LIMIT ?").bind(Math.min(room * 2, 120)).all()).results || [];
   const fetcher = opts.fetch || fetch;
   const byCountry = new Map();
   for (const l of leads) {
@@ -135,8 +215,7 @@ export async function queueFirstTouches(env, opts = {}) {
       notices = byCountry.get(l.country_code);
     }
     const t = firstTouch(env, l, notices);
-    const body = `${t.body}\n\n--\nNot interested? Unsubscribe in one click: ${await unsubscribeUrl(env, to)} (or reply "stop").\nDeskOS · ${postal}`;
-    const id = await mail.enqueue(env, { to, subject: t.subject, body, kind: "first", ref: l.lead_id });
+    const id = await mail.enqueue(env, { to, subject: t.subject, body: `${t.body}${footer(postal)}`, kind: "first", ref: l.lead_id });
     if (id) {
       await env.DB.prepare("UPDATE leads SET status = 'contacted', updated_at = ? WHERE lead_id = ?").bind(nowIso(), l.lead_id).run();
       out.queued++;
@@ -145,6 +224,118 @@ export async function queueFirstTouches(env, opts = {}) {
   }
   return out;
 }
+
+// ---------------------------------------------------------------- replies + bounces (read-only IMAP, hourly)
+const qp = (s) => s.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const b64 = (s) => { const t = s.replace(/[^A-Za-z0-9+/]/g, ""); try { return new TextDecoder().decode(Uint8Array.from(atob(t.slice(0, t.length - (t.length % 4))), (c) => c.charCodeAt(0))); } catch { return ""; } };
+const unhtml = (s) => s.replace(/<blockquote[\s\S]*$/i, "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div)>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"');
+// The readable text of a fetched BODY[TEXT]: the text/plain part (else HTML), decoded.
+export function decodeBody(raw) {
+  const s = String(raw || "");
+  let chosen = null;
+  for (const part of s.split(/\r?\n--[^\r\n]{6,}\r?\n/)) {
+    const m = part.match(/^([\s\S]*?)\r?\n\r?\n([\s\S]*)$/);
+    if (!m || !/content-type:/i.test(m[1])) continue;
+    if (/text\/plain/i.test(m[1])) { chosen = { h: m[1], b: m[2] }; break; }
+    if (!chosen && /text\/html/i.test(m[1])) chosen = { h: m[1], b: m[2] };
+  }
+  if (!chosen) {
+    const t = s.trim();
+    const lines = t.split(/\r?\n/);
+    if (t.length >= 24 && lines.every((l, i) => /^[A-Za-z0-9+/]*={0,2}$/.test(l) && (i === lines.length - 1 || l.length >= 40))) {
+      const d = b64(t);
+      if (d && !/[\u0000-\u0008\uFFFD]/.test(d)) return d; // only when it really was base64
+    }
+    return /=\r?\n|=[0-9A-F]{2}/.test(s) ? qp(s) : s;
+  }
+  let b = chosen.b.split(/\r?\n--[^\r\n]{6,}--/)[0];
+  if (/content-transfer-encoding:\s*base64/i.test(chosen.h)) b = b64(b);
+  else if (/quoted-printable/i.test(chosen.h)) b = qp(b);
+  return /text\/html/i.test(chosen.h) ? unhtml(b) : b;
+}
+// Only the sender's own words: everything above the quoted email (our footer, with its "stop", is quoted below).
+export function ownWords(text) {
+  const out = [];
+  for (const line of String(text || "").split(/\r?\n/)) {
+    if (/^\s*>/.test(line) || /^\s*On .{4,200}(wrote|\d{4}.*<[^>]+@)/i.test(line) || /^\s*-{2,}\s*Original Message/i.test(line)
+      || /^\s*(From|Sent|De|Von):\s/i.test(line) || /^\s*-- ?$/.test(line) || /^\s*Sent from my /i.test(line)) break;
+    out.push(line);
+  }
+  return out.join("\n").trim().slice(0, 800);
+}
+export const isStop = (w) => /^\W*(stop|unsubscribe|remove|no|nope)\b/i.test(w)
+  || /\b(unsubscribe|remove me|take me off|not interested|no,? thanks|no thank you|stop (emailing|writing|contacting|sending)|do not (email|contact|write)|don'?t (email|contact|write))\b/i.test(w);
+export const isAutoReply = (w) => /\b(out of (the )?office|automatic reply|auto-?reply|autoreply|away from (the |my )?(office|desk)|on (annual |parental |maternity )?leave|currently away|limited access to (my )?e-?mail)\b/i.test(w);
+
+export async function checkReplies(env, opts = {}) {
+  const open = opts.open || ((o) => ImapSession.open(o));
+  const now = opts.now || Date.now();
+  const out = { checked: 0, replies: 0, linked: 0, stops: 0, bounced: 0, errors: [] };
+  const since = new Date(now - 30 * DAY).toISOString();
+  for (const lane of mail.lanes(env)) {
+    const rows = (await env.DB.prepare(`SELECT l.lead_id, l.email, l.status, l.name, l.desk, l.country_code, MIN(o.sent_at) AS first_at,
+        (SELECT subject FROM outbox f WHERE f.ref = l.lead_id AND f.kind = 'first' AND f.status = 'sent' ORDER BY f.id DESC LIMIT 1) AS first_subject
+      FROM leads l JOIN outbox o ON o.ref = l.lead_id AND o.kind IN ('first','follow','nudge') AND o.status = 'sent' AND o.lane = ?
+      WHERE l.status IN ('contacted','followed','done') AND o.sent_at >= ? GROUP BY l.lead_id ORDER BY first_at DESC LIMIT 40`).bind(lane.id, since).all()).results || [];
+    if (!rows.length) continue;
+    let imap = null;
+    try {
+      imap = await open({ host: lane.imapHost, user: lane.user, pass: lane.pass });
+      await imap.examine("INBOX");
+      const oldest = rows.reduce((m, r) => Math.min(m, Date.parse(r.first_at) || now), now);
+      const sinceD = imapDate(new Date(oldest - DAY));
+      const replied = new Set();
+      for (const r of rows) {
+        out.checked++;
+        const uids = await imap.uidSearch(`SINCE ${sinceD} FROM ${quote(r.email)}`);
+        if (!uids.length) continue;
+        const msg = (await imap.fetchText(uids.slice(-1), 6000))[0];
+        const words = ownWords(decodeBody(msg ? msg.text : ""));
+        if (words && isAutoReply(words) && !isStop(words)) continue; // out-of-office: the sequence carries on
+        replied.add(r.email.toLowerCase());
+        const at = nowIso();
+        await env.DB.prepare("UPDATE outbox SET status = 'failed', error = 'replied' WHERE ref = ? AND status = 'queued' AND kind IN ('first','follow','nudge')").bind(r.lead_id).run();
+        if (words && isStop(words)) {
+          out.stops++;
+          await env.DB.batch([
+            env.DB.prepare("INSERT OR IGNORE INTO dnc (entry, reason, created_at) VALUES (?, 'reply_stop', ?)").bind(r.email.toLowerCase(), at),
+            env.DB.prepare("INSERT OR IGNORE INTO mail_suppress (email, reason, at) VALUES (?, 'reply_stop', ?)").bind(r.email.toLowerCase(), at),
+            env.DB.prepare("UPDATE leads SET status = 'dnc', note = 'replied stop', updated_at = ? WHERE lead_id = ?").bind(at, r.lead_id),
+          ]);
+          await audit(env, "REPLY_STOP", r.email);
+          continue;
+        }
+        out.replies++;
+        // T1 carried no link: a real reply gets the links once, in-thread (T2 already carried them)
+        let linked = false;
+        if (r.status === "contacted" && words) {
+          const t = linkReply(env, r, r.first_subject || r.name);
+          linked = Boolean(await mail.enqueue(env, { to: r.email, subject: t.subject, body: t.body, kind: "link", ref: r.lead_id }));
+          if (linked) out.linked++;
+        }
+        await env.DB.prepare("UPDATE leads SET status = 'replied', note = ?, updated_at = ? WHERE lead_id = ?").bind(clip(words || "(reply could not be read: answer it from Gmail)", 200), at, r.lead_id).run();
+        await audit(env, "REPLY", `${r.email} via ${lane.user}${linked ? " (links sent automatically)" : ""}: ${clip(words, 160)}`);
+      }
+      const bUids = (await imap.uidSearch(`SINCE ${sinceD} FROM "mailer-daemon"`)).slice(-15);
+      if (bUids.length) {
+        const texts = (await imap.fetchText(bUids, 3000)).map((m) => decodeBody(m.text).toLowerCase()).join("\n");
+        for (const r of rows) {
+          const em = r.email.toLowerCase();
+          if (replied.has(em) || !texts.includes(em)) continue;
+          out.bounced++;
+          await env.DB.batch([
+            env.DB.prepare("INSERT OR IGNORE INTO mail_suppress (email, reason, at) VALUES (?, 'bounced', ?)").bind(em, nowIso()),
+            env.DB.prepare("UPDATE leads SET status = 'bounced', updated_at = ? WHERE lead_id = ?").bind(nowIso(), r.lead_id),
+            env.DB.prepare("UPDATE outbox SET status = 'failed', error = 'bounced' WHERE ref = ? AND status = 'queued'").bind(r.lead_id),
+          ]);
+        }
+      }
+    } catch (er) { out.errors.push(`${lane.id}: ${clip(er && er.message || String(er), 160)}`); }
+    finally { if (imap) await imap.logout().catch(() => {}); }
+  }
+  return out;
+}
+const audit = (env, event, detail) => env.DB.prepare("INSERT INTO audit (at, event, unit_id, detail) VALUES (?, ?, '', ?)").bind(nowIso(), event, clip(String(detail || ""), 400)).run();
 
 export function supportLine(env) {
   const parts = [];

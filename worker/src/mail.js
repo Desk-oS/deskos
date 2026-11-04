@@ -48,6 +48,10 @@ export function connFromStreams(readable, writable, timeoutMs = 15000, onClose) 
       }
     },
     async readText() { return dec.decode(await conn.readLine()); },
+    async readBytes(n) { // IMAP literals {n}
+      while (buf.length < n) await pull();
+      const out = buf.slice(0, n); buf = buf.slice(n); return out;
+    },
     async write(data) { await writer.write(typeof data === "string" ? enc.encode(data) : data); },
     async close() {
       try { await writer.close(); } catch { /* already closed */ }
@@ -194,6 +198,7 @@ export function buildMime(m) {
   ];
   if (m.messageId) h.push(`Message-ID: ${clean(m.messageId)}`);
   if (m.replyTo) h.push(`Reply-To: ${formatAddress(m.replyTo)}`);
+  if (m.inReplyTo) h.push(`In-Reply-To: ${clean(m.inReplyTo)}`, `References: ${clean(m.inReplyTo)}`);
   if (m.listUnsubscribe || m.listUnsubscribeMailto) {
     const t = [m.listUnsubscribeMailto ? `<mailto:${clean(m.listUnsubscribeMailto)}?subject=unsubscribe>` : "", m.listUnsubscribe ? `<${clean(m.listUnsubscribe)}>` : ""].filter(Boolean);
     h.push(`List-Unsubscribe: ${t.join(", ")}`);
@@ -218,12 +223,16 @@ export function lanes(e) {
     const user = String(e[`MAILBOX_${id.toUpperCase()}_USER`] || "").trim();
     const pass = String(e[`MAILBOX_${id.toUpperCase()}_PASS`] || "").trim();
     if (!user.includes("@") || !pass) continue;
-    out.push({ id, user, pass, host: String(c.host || "smtp.gmail.com"), smtpPort: Number(c.smtpPort) || 465,
+    const host = String(c.host || "smtp.gmail.com");
+    out.push({ id, user, pass, host, smtpPort: Number(c.smtpPort) || 465, imapHost: String(c.imapHost || host.replace(/^smtp\./, "imap.")),
       fromName: String(c.fromName || "DeskOS"), cold: Math.max(0, Number(c.cold ?? 12)), transactional: Math.max(0, Number(c.transactional ?? 40)), hourly: Math.max(0, Number(c.hourly ?? 10)) });
   }
   return out;
 }
 export const mailArmed = (e) => lanes(e).length > 0;
+// Outreach v2 (owner 2026-11-04): first = T1 (no links), follow = T2 day 7, nudge = T3 day 14. "link" answers a reply.
+export const COLD_KINDS = ["first", "follow", "nudge"];
+const THREADED = ["follow", "nudge", "link"];
 
 async function laneState(e, id) {
   const r = await e.DB.prepare("SELECT v FROM mail_kv WHERE k = ?").bind(`mail_lane:${id}`).first();
@@ -236,13 +245,13 @@ const laneUsable = (st, now = Date.now()) => st.status !== "paused" && !(st.cool
 async function laneCounts(e, id, now = Date.now()) {
   const day = new Date(now).toISOString().slice(0, 10) + "T00:00:00.000Z";
   const hour = new Date(now - 3600e3).toISOString();
-  const r = await e.DB.prepare("SELECT SUM(CASE WHEN sent_at >= ? AND kind != 'first' THEN 1 ELSE 0 END) AS tx, SUM(CASE WHEN sent_at >= ? AND kind = 'first' THEN 1 ELSE 0 END) AS cold, SUM(CASE WHEN sent_at >= ? THEN 1 ELSE 0 END) AS hour FROM outbox WHERE lane = ? AND sent_at IS NOT NULL AND sent_at >= ?")
+  const r = await e.DB.prepare("SELECT SUM(CASE WHEN sent_at >= ? AND kind NOT IN ('first','follow','nudge') THEN 1 ELSE 0 END) AS tx, SUM(CASE WHEN sent_at >= ? AND kind IN ('first','follow','nudge') THEN 1 ELSE 0 END) AS cold, SUM(CASE WHEN sent_at >= ? THEN 1 ELSE 0 END) AS hour FROM outbox WHERE lane = ? AND sent_at IS NOT NULL AND sent_at >= ?")
     .bind(day, day, hour, id, day < hour ? day : hour).first();
   return { tx: Number(r && r.tx) || 0, cold: Number(r && r.cold) || 0, hour: Number(r && r.hour) || 0 };
 }
 
 // ---------------------------------------------------------------- outbox
-// kinds: first (cold first touch) | welcome | licence | notice | press (HTML post to our own blog's post-by-email address, queued by press/press.py)
+// kinds: first | follow | nudge (cold sequence) | link (answer to a reply) | welcome | licence | notice | press (HTML post to our own blog's post-by-email address, queued by press/press.py)
 export async function enqueue(e, m) {
   const to = String(m.to || "").trim().toLowerCase();
   if (!/^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]{2,}$/.test(to)) return null;
@@ -278,8 +287,8 @@ export async function processOutbox(e, opts = {}) {
     ]);
   }
   const rows = opts.onlyId
-    ? ((await e.DB.prepare("SELECT id, to_email, subject, body, kind, attempts FROM outbox WHERE id = ? AND status = 'queued'").bind(opts.onlyId).all()).results || [])
-    : ((await e.DB.prepare("SELECT id, to_email, subject, body, kind, attempts FROM outbox WHERE status = 'queued' ORDER BY id LIMIT ?").bind(opts.max || 10).all()).results || []);
+    ? ((await e.DB.prepare("SELECT id, to_email, subject, body, kind, ref, attempts FROM outbox WHERE id = ? AND status = 'queued'").bind(opts.onlyId).all()).results || [])
+    : ((await e.DB.prepare("SELECT id, to_email, subject, body, kind, ref, attempts FROM outbox WHERE status = 'queued' ORDER BY id LIMIT ?").bind(opts.max || 10).all()).results || []);
   if (!rows.length) return { sent: 0, failed: 0 };
   const ctx = new Map();
   for (const l of ls) { const st = await laneState(e, l.id); if (laneUsable(st, now)) ctx.set(l.id, { lane: l, st, c: await laneCounts(e, l.id, now) }); }
@@ -287,15 +296,20 @@ export async function processOutbox(e, opts = {}) {
   try {
     for (const row of rows) {
       if (Date.now() > deadline) break;
-      const cold = row.kind === "first";
-      const lc = [...ctx.values()].find((x) => !x.dead && x.c.hour < x.lane.hourly && (cold ? x.c.cold < x.lane.cold : x.c.tx < x.lane.transactional));
+      const cold = COLD_KINDS.includes(row.kind);
+      // T2/T3 and link replies go from the box that sent the first touch, threaded under it
+      const parent = row.ref && THREADED.includes(row.kind)
+        ? await e.DB.prepare("SELECT lane, message_id FROM outbox WHERE ref = ? AND kind = 'first' AND status = 'sent' ORDER BY id DESC LIMIT 1").bind(row.ref).first() : null;
+      const fits = (x) => !x.dead && x.c.hour < x.lane.hourly && (cold ? x.c.cold < x.lane.cold : x.c.tx < x.lane.transactional);
+      const pinned = parent && parent.lane && ls.some((l) => l.id === parent.lane);
+      const lc = pinned ? [ctx.get(parent.lane)].filter((x) => x && fits(x))[0] : [...ctx.values()].find(fits);
       if (!lc) continue;
       const claim = await e.DB.prepare("UPDATE outbox SET status = 'sending', attempts = attempts + 1, lane = ? WHERE id = ? AND status = 'queued'").bind(lc.lane.id, row.id).run();
       if (!Number(claim.meta && claim.meta.changes || 0)) continue;
       const messageId = `<${crypto.randomUUID()}@${lc.lane.user.split("@")[1] || "deskos.local"}>`;
       if (cold && opts.isBlocked && (await opts.isBlocked(row.to_email))) { await e.DB.prepare("UPDATE outbox SET status = 'failed', error = 'suppressed' WHERE id = ?").bind(row.id).run(); continue; }
       const unsub = cold && opts.unsubscribeUrl ? await opts.unsubscribeUrl(row.to_email) : undefined;
-      const mime = buildMime({ from: lc.lane.user, fromName: lc.lane.fromName, to: row.to_email, subject: row.subject, text: row.body, html: row.kind === "press", messageId, listUnsubscribe: unsub, listUnsubscribeMailto: cold ? lc.lane.user : undefined });
+      const mime = buildMime({ from: lc.lane.user, fromName: lc.lane.fromName, to: row.to_email, subject: row.subject, text: row.body, html: row.kind === "press", messageId, listUnsubscribe: unsub, listUnsubscribeMailto: cold ? lc.lane.user : undefined, inReplyTo: parent && parent.message_id || undefined });
       try {
         if (!lc.s) lc.s = await open(lc.lane);
         await lc.s.send(lc.lane.user, row.to_email, mime);
