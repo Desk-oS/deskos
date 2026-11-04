@@ -355,7 +355,8 @@ def buffer_post(inp: dict) -> str:
 
 def pub_facebook(item, text):
     ch = buffer_channel("facebook")
-    return buffer_post({"channelId": ch["id"], "text": text, "mode": "shareNow", "schedulingType": "automatic", "assets": []})
+    return buffer_post({"channelId": ch["id"], "text": text, "mode": "shareNow", "schedulingType": "automatic", "assets": [],
+                        "metadata": {"facebook": {"type": "post", "linkAttachment": {"url": item["url"], "title": item["title"][:200], "description": fit(item["body"], 300)}}}})
 
 
 def pub_pinterest(item, text):

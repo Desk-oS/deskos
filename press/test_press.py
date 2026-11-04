@@ -163,6 +163,27 @@ class Run(unittest.TestCase):
         self.assertIn("press off", out2.getvalue())
 
 
+class Buffer(unittest.TestCase):
+    def test_facebook_post_carries_the_type_buffer_requires_and_a_link_card(self):
+        sent = []
+
+        def fake_http(method, url, data=None, headers=None, **kw):
+            q = data["query"]
+            if "organizations" in q:
+                return 200, {"data": {"account": {"organizations": [{"id": "o1"}]}}}
+            if "channels(" in q:
+                return 200, {"data": {"channels": [{"id": "fb1", "service": "facebook", "name": "DeskoS", "isDisconnected": False}]}}
+            sent.append(data["variables"]["i"])
+            return 200, {"data": {"createPost": {"__typename": "PostActionSuccess", "post": {"id": "p1", "status": "sent"}}}}
+        it = {"id": "x", "headline": "H", "body": "B.", "url": f"{p.SITE}/tenders", "title": "T"}
+        p._BUF.clear()
+        with mock.patch.object(p, "http", fake_http), mock.patch.dict(os.environ, {"DESKOS_BUFFER_KEY": "k"}):
+            self.assertIn("buffer post p1", p.pub_facebook(it, "text"))
+        self.assertEqual(sent[0]["metadata"]["facebook"]["type"], "post")
+        self.assertEqual(sent[0]["metadata"]["facebook"]["linkAttachment"]["url"], f"{p.SITE}/tenders")
+        self.assertEqual((sent[0]["channelId"], sent[0]["mode"]), ("fb1", "shareNow"))
+
+
 class Nostr(unittest.TestCase):
     def test_bech32_round_trip(self):
         raw = bytes(range(32))
