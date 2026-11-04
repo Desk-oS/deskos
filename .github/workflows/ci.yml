@@ -23,6 +23,8 @@ jobs:
           node-version: "22"
       - name: Unit and integration tests
         run: npm test
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }   # coincurve ships wheels for 3.12; the runner's default 3.14 would build from source
       - name: Harvester and press tests (offline)
         run: |
           python3 -m pip install -q --disable-pip-version-check coincurve==21.0.0 websockets==15.0.1
