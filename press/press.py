@@ -141,8 +141,13 @@ def item_texts(item: dict) -> dict:
     url, head, body = item["url"], item["headline"], item["body"]
     tags = " ".join("#" + t for t in item.get("tags", []))
     full = f"{head}\n\n{body}" if head else body
+    room = 300 - len(url) - 1
+    bsky = fit(full, room)
+    if bsky.endswith("…") and len(body) > 0:  # mid-sentence cut: whole sentences of the body read better (the link card shows the headline)
+        alt = fit(body, room)
+        bsky = alt if not alt.endswith("…") else bsky
     return {
-        "bsky": fit(full, 300 - len(url) - 1) + "\n" + url,
+        "bsky": bsky + "\n" + url,
         "mastodon": fit(full, 500 - len(url) - len(tags) - 3) + "\n" + url + ("\n" + tags if tags else ""),
         "nostr": f"{full}\n\n{url}" + ("\n\n" + tags if tags else ""),
         "discord": fit(full, 1800) + "\n" + url,

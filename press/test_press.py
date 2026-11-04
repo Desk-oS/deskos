@@ -87,6 +87,14 @@ class Compose(unittest.TestCase):
         self.assertEqual(p.fit(s, 200), "A" * 120 + ".")
         self.assertTrue(p.fit("word " * 100, 50).endswith("…"))
 
+    def test_bluesky_never_cuts_mid_sentence_when_whole_sentences_fit(self):
+        it = {"id": "x", "headline": "A headline of sixty characters, more or less, for the test", "url": "https://deskos.deskos.workers.dev/tenders", "title": "t",
+              "body": "DeskOS now reads 13 public tender sources once a day: the World Bank, UN agencies, the EBRD, the EU's TED and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia. Over 7,600 open notices today."}
+        t = p.item_texts(it)["bsky"]
+        self.assertIn("New Zealand and Colombia.", t)
+        self.assertNotIn("…", t)
+        self.assertLessEqual(len(t), 300)
+
     def test_bluesky_link_facet_uses_utf8_byte_offsets(self):
         text = "Côte d'Ivoire – tenders\nhttps://x.example/ci"
         b0, b1 = p._utf8_span(text, "https://x.example/ci")
