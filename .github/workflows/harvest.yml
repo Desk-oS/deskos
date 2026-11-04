@@ -72,6 +72,11 @@ jobs:
           DESKOS_BUFFER_KEY: ${{ secrets.DESKOS_BUFFER_KEY }}
           DESKOS_PINBOARD: ${{ vars.DESKOS_PINBOARD }}
           DESKOS_PIN_IMAGE: ${{ vars.DESKOS_PIN_IMAGE }}
+          DESKOS_BLOGGER_EMAIL: ${{ secrets.DESKOS_BLOGGER_EMAIL }}
+          DESKOS_TUMBLR_CONSUMER_KEY: ${{ secrets.DESKOS_TUMBLR_CONSUMER_KEY }}
+          DESKOS_TUMBLR_CONSUMER_SECRET: ${{ secrets.DESKOS_TUMBLR_CONSUMER_SECRET }}
+          DESKOS_TUMBLR_TOKEN: ${{ secrets.DESKOS_TUMBLR_TOKEN }}
+          DESKOS_TUMBLR_TOKEN_SECRET: ${{ secrets.DESKOS_TUMBLR_TOKEN_SECRET }}
           FORCE: ${{ inputs.press == 'test' && '--force' || '' }}
           RAILS: ${{ inputs.press_rails }}
         run: python3 press/press.py --live $FORCE ${RAILS:+--only "$RAILS"}

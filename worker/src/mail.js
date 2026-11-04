@@ -199,7 +199,7 @@ export function buildMime(m) {
     h.push(`List-Unsubscribe: ${t.join(", ")}`);
     if (m.listUnsubscribe) h.push("List-Unsubscribe-Post: List-Unsubscribe=One-Click");
   }
-  h.push('Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64");
+  h.push(`Content-Type: text/${m.html ? "html" : "plain"}; charset="UTF-8"`, "Content-Transfer-Encoding: base64");
   return `${h.join("\r\n")}\r\n\r\n${b64Body(m.text)}\r\n`;
 }
 
@@ -242,7 +242,7 @@ async function laneCounts(e, id, now = Date.now()) {
 }
 
 // ---------------------------------------------------------------- outbox
-// kinds: first (cold first touch) | welcome | licence | notice
+// kinds: first (cold first touch) | welcome | licence | notice | press (HTML post to our own blog's post-by-email address, queued by press/press.py)
 export async function enqueue(e, m) {
   const to = String(m.to || "").trim().toLowerCase();
   if (!/^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]{2,}$/.test(to)) return null;
@@ -295,7 +295,7 @@ export async function processOutbox(e, opts = {}) {
       const messageId = `<${crypto.randomUUID()}@${lc.lane.user.split("@")[1] || "deskos.local"}>`;
       if (cold && opts.isBlocked && (await opts.isBlocked(row.to_email))) { await e.DB.prepare("UPDATE outbox SET status = 'failed', error = 'suppressed' WHERE id = ?").bind(row.id).run(); continue; }
       const unsub = cold && opts.unsubscribeUrl ? await opts.unsubscribeUrl(row.to_email) : undefined;
-      const mime = buildMime({ from: lc.lane.user, fromName: lc.lane.fromName, to: row.to_email, subject: row.subject, text: row.body, messageId, listUnsubscribe: unsub, listUnsubscribeMailto: cold ? lc.lane.user : undefined });
+      const mime = buildMime({ from: lc.lane.user, fromName: lc.lane.fromName, to: row.to_email, subject: row.subject, text: row.body, html: row.kind === "press", messageId, listUnsubscribe: unsub, listUnsubscribeMailto: cold ? lc.lane.user : undefined });
       try {
         if (!lc.s) lc.s = await open(lc.lane);
         await lc.s.send(lc.lane.user, row.to_email, mime);

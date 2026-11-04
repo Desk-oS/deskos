@@ -110,7 +110,7 @@ INSERT OR IGNORE INTO rails (rail, label) VALUES
 -- rails the press (press/press.py) publishes to or reports on; per_week is the press cadence, editable in the console
 INSERT OR IGNORE INTO rails (rail, label, per_week) VALUES
   ('nostr', 'Nostr', 7), ('discord', 'Discord (DeskOS server)', 7), ('tumblr', 'Tumblr', 3), ('reddit', 'Reddit', 3),
-  ('medium', 'Medium', 3), ('quora', 'Quora', 3), ('itch', 'itch.io', 3);
+  ('medium', 'Medium', 3), ('quora', 'Quora', 3), ('itch', 'itch.io', 3), ('blogger', 'Blogger (desk-os.blogspot.com)', 3);
 
 -- shop (src/shop.js): paid orders for services and the pack, their deliverables, and Monday-email subscribers
 CREATE TABLE IF NOT EXISTS orders (

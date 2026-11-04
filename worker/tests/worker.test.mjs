@@ -379,6 +379,17 @@ test("first touches need a lane and a postal address, carry unsubscribe + postal
   env.DB.db.exec("UPDATE leads SET status = 'new'");
   assert.equal((await queueFirstTouches(env)).queued, 0);
 });
+test("a press row (our own blog's post-by-email) goes out as HTML, untouched, with no unsubscribe header", async () => {
+  const sent = armMail(env);
+  env.DB.db.exec("INSERT INTO outbox (to_email, subject, body, kind, ref, created_at) VALUES ('me.secret@blogger.com', 'Open tenders in Kenya', '<p>Hello <a href=\"https://x/a\">x</a></p>', 'press', 'daily-x', '2026-11-04T00:00:00Z')");
+  await mail.processOutbox(env, { isBlocked: async () => true, unsubscribeUrl: async () => "https://deskos.test/unsubscribe?x" });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].mime, /Content-Type: text\/html; charset="UTF-8"/);
+  assert.doesNotMatch(sent[0].mime, /List-Unsubscribe/);
+  const b64 = sent[0].mime.split("\r\n\r\n")[1].replace(/\s/g, "");
+  assert.equal(Buffer.from(b64, "base64").toString("utf8"), '<p>Hello <a href="https://x/a">x</a></p>');
+  assert.equal(env.DB.one("SELECT status FROM outbox WHERE kind = 'press'").status, "sent");
+});
 test("first touch respects DNC and the daily cap", async () => {
   await hunt(env, "dmc_b2b", "BW", { fetch: mockFetch([["https://overpass-api.de/", () => overpass]]) });
   armMail(env);

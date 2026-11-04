@@ -14,7 +14,11 @@ Rails (each switches itself on when its secret exists and stays silent until the
   nostr      DESKOS_NOSTR_NSEC (nsec1... or hex)
   discord    DESKOS_DISCORD_WEBHOOK (the DeskOS server's channel webhook)
   facebook   DESKOS_BUFFER_KEY (Buffer API key; the Facebook Page connected in that Buffer account)
-  pinterest  DESKOS_BUFFER_KEY + a board on the Pinterest account (DESKOS_PINBOARD, or discovered from Buffer)
+  pinterest  DESKOS_BUFFER_KEY; board DESKOS_PINBOARD (default: the "Tender Intelligence" board), image: the DeskOS
+             pin cards served at /press/pin-<n>.png (press/make_cards.py), or DESKOS_PIN_IMAGE
+  blogger    DESKOS_BLOGGER_EMAIL (the blog's post-by-email address; it is the secret): the press queues an HTML post in
+             the D1 outbox and the Worker's Gmail lane mails it within 20 minutes. Subject = title, body = post. Our own blog.
+  tumblr     DESKOS_TUMBLR_CONSUMER_KEY/_SECRET + DESKOS_TUMBLR_TOKEN/_TOKEN_SECRET (OAuth 1.0a; press/oauth1.py)
 
 Cadence and parking come from the console (D1 `rails`: per_week, parked). A rail never gets the same item twice.
 State lives in D1 settings: press_ledger (per rail: last post, recent item ids) and press_last (the last run,
@@ -42,6 +46,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "harvest"))
 import harvest as hv  # noqa: E402  (D1 client, sources, countries)
+import oauth1  # noqa: E402
+import html as _html  # noqa: E402
 
 SITE = os.getenv("DESKOS_SITE_URL", "https://deskos.deskos.workers.dev").rstrip("/")
 UA = "DeskOS-press/1.0 (+https://deskos.deskos.workers.dev)"
@@ -50,9 +56,8 @@ SHORT = {s["id"]: s["short"] for s in hv.SOURCES}
 CNAME = {c["cc"]: c["name"] for c in hv.COUNTRIES} if isinstance(hv.COUNTRIES, list) else {k: (v.get("name") if isinstance(v, dict) else v) for k, v in hv.COUNTRIES.items()}
 
 # Rails DeskOS can publish to by API, and why the others wait (shown in the console).
-LIVE_RAILS = ["bsky", "mastodon", "nostr", "discord", "facebook", "pinterest"]
+LIVE_RAILS = ["bsky", "mastodon", "nostr", "discord", "facebook", "pinterest", "blogger", "tumblr"]
 WAITING = {
-    "tumblr": "needs an OAuth user token for the desk-os blog (only the app's consumer key and secret so far)",
     "devto": "needs a DEV API key (Settings, Extensions, DEV Community API Keys)",
     "reddit": "Reddit needs an approved API app; promotional posts would also break most subreddits' rules",
     "medium": "Medium no longer issues API tokens to new accounts",
@@ -68,8 +73,10 @@ WAITING = {
 }
 LABELS = {"bsky": "Bluesky", "mastodon": "Mastodon", "nostr": "Nostr", "discord": "Discord (DeskOS server)", "facebook": "Facebook page",
           "pinterest": "Pinterest", "tumblr": "Tumblr", "devto": "DEV Community", "reddit": "Reddit", "medium": "Medium", "quora": "Quora",
-          "itch": "itch.io"}
-DEFAULT_PER_WEEK = {"bsky": 7, "mastodon": 7, "nostr": 7, "discord": 7, "facebook": 5, "pinterest": 3}
+          "itch": "itch.io", "blogger": "Blogger (desk-os.blogspot.com)"}
+DEFAULT_PER_WEEK = {"bsky": 7, "mastodon": 7, "nostr": 7, "discord": 7, "facebook": 5, "pinterest": 3, "blogger": 3, "tumblr": 5}
+PINBOARD = "1121959394610546924"  # deskos0871 / "Tender Intelligence" (Buffer's channel metadata lists no boards, so it is pinned here)
+TUMBLR_BLOG = "desk-os"
 OPENERS = [
     "The tender you never saw is the one somebody else won.",
     "Find it while there is still time to write a good proposal.",
@@ -153,6 +160,8 @@ def item_texts(item: dict) -> dict:
         "discord": fit(full, 1800) + "\n" + url,
         "facebook": f"{full}\n\n{url}",
         "pinterest": fit(full, 480),
+        "blogger": "",  # composed as HTML in pub_blogger
+        "tumblr": "",   # composed as HTML in pub_tumblr
     }
 
 
@@ -178,7 +187,8 @@ def spotlight(db, day: str) -> dict | None:
             f"original notice. Free to read, no sign-up.")
     tag_country = re.sub(r"[^A-Za-z0-9]", "", country)
     return {"id": f"daily-{day}", "kind": "spotlight", "headline": opener, "body": body, "url": f"{SITE}/tenders/{cc.lower()}",
-            "title": f"Open tenders in {country}", "tags": ["tenders", "procurement", tag_country]}
+            "title": f"Open tenders in {country}", "tags": ["tenders", "procurement", tag_country],
+            "cc": cc, "day": day, "card": n_day % len(OPENERS) + 1}
 
 
 def queued(db) -> dict | None:
@@ -187,13 +197,15 @@ def queued(db) -> dict | None:
         return None
     c = r[0]
     return {"id": c["item_id"], "kind": "queued", "headline": c["headline"], "body": c["body"], "url": c["cta_url"] or f"{SITE}/tenders",
-            "title": c["headline"], "tags": ["tenders", "procurement"]}
+            "title": c["headline"], "tags": ["tenders", "procurement"], "card": 1}
 
 
 # ---------------------------------------------------------------- rails
 def creds(rail: str) -> bool:
     need = {"bsky": ["DESKOS_BSKY_ID", "DESKOS_BSKY_PASS"], "mastodon": ["DESKOS_MASTODON_TOKEN"], "nostr": ["DESKOS_NOSTR_NSEC"],
-            "discord": ["DESKOS_DISCORD_WEBHOOK"], "facebook": ["DESKOS_BUFFER_KEY"], "pinterest": ["DESKOS_BUFFER_KEY"]}[rail]
+            "discord": ["DESKOS_DISCORD_WEBHOOK"], "facebook": ["DESKOS_BUFFER_KEY"], "pinterest": ["DESKOS_BUFFER_KEY"],
+            "blogger": ["DESKOS_BLOGGER_EMAIL"],
+            "tumblr": ["DESKOS_TUMBLR_CONSUMER_KEY", "DESKOS_TUMBLR_CONSUMER_SECRET", "DESKOS_TUMBLR_TOKEN", "DESKOS_TUMBLR_TOKEN_SECRET"]}[rail]
     return all(env(k) for k in need)
 
 
@@ -361,16 +373,14 @@ def pub_facebook(item, text):
 
 def pub_pinterest(item, text):
     ch = buffer_channel("pinterest")
-    board = env("DESKOS_PINBOARD")
+    board = env("DESKOS_PINBOARD", PINBOARD)
     if not board:
         q = 'query($i: ChannelInput!) { channel(input: $i) { metadata { ... on PinterestMetadata { boards { serviceId name } } } } }'
         boards = ((buffer_gql(q, {"i": {"id": ch["id"]}})["channel"] or {}).get("metadata") or {}).get("boards") or []
         board = boards[0]["serviceId"] if boards else ""
     if not board:
         raise WaitingError("the Pinterest account has no board yet: create one board on Pinterest, then refresh the channel in Buffer")
-    img = env("DESKOS_PIN_IMAGE")
-    if not img:
-        raise WaitingError("a pin needs an image: set DESKOS_PIN_IMAGE to a public card image URL")
+    img = env("DESKOS_PIN_IMAGE") or f"{SITE}/press/pin-{item.get('card', 1)}.png"
     return buffer_post({"channelId": ch["id"], "text": text, "mode": "shareNow", "schedulingType": "automatic",
                         "assets": [{"image": {"url": img}}], "metadata": {"pinterest": {"boardServiceId": board, "title": item["title"][:100], "url": item["url"]}}})
 
@@ -379,9 +389,71 @@ class WaitingError(Exception):
     pass
 
 
-PUBLISH = {"bsky": pub_bsky, "mastodon": pub_mastodon, "nostr": pub_nostr, "discord": pub_discord, "facebook": pub_facebook, "pinterest": pub_pinterest}
+_RUN: dict = {}  # the D1 client for rails that write to it (blogger)
+E = _html.escape
+
+
+def long_html(item) -> str:
+    """The long form for blogs: the post, then (for a country spotlight) the soonest open notices, each linked."""
+    out = [f"<p><b>{E(item['headline'])}</b></p>"] if item.get("headline") else []
+    out += [f"<p>{E(p)}</p>" for p in re.split(r"\n\s*\n", item["body"].strip()) if p.strip()]
+    if item.get("cc") and _RUN.get("db"):
+        rows = _RUN["db"].q("SELECT title, org, deadline, url, source FROM notices WHERE cc = ? AND deadline >= ? AND url != '' ORDER BY deadline, title LIMIT 8",
+                            [item["cc"], item["day"]])[0]["results"]
+        if rows:
+            out.append("<p><b>Closing soonest</b></p><ul>")
+            for r in rows:
+                bits = " · ".join(x for x in (E(r["org"][:90]), E(SHORT.get(r["source"], r["source"])), f"closes {E(r['deadline'])}") if x)
+                out.append(f'<li><a href="{E(r["url"], quote=True)}">{E(r["title"][:160])}</a><br>{bits}</li>')
+            out.append("</ul>")
+    out.append(f'<p>The full list, soonest deadline first: <a href="{E(item["url"], quote=True)}">{E(item["url"])}</a></p>')
+    out.append("<p><i>DeskOS reads 13 public procurement sources every morning (World Bank, UN agencies, EBRD, EU TED and national "
+               "portals) and links every notice to the original. Free to read, no sign-up.</i></p>")
+    return "\n".join(out)
+
+
+def pub_blogger(item, text):
+    """Our own blog (Blogger post-by-email). Queued in the D1 outbox as kind 'press'; the Worker mails it as HTML."""
+    db, to = _RUN.get("db"), env("DESKOS_BLOGGER_EMAIL")
+    if not db:
+        raise RailError("no database client")
+    title = item["title"] + (f", {dt.date.fromisoformat(item['day']).strftime('%-d %B %Y')}" if item.get("day") else "")
+    r = db.q("INSERT INTO outbox (to_email, subject, body, kind, ref, created_at) VALUES (?, ?, ?, 'press', ?, ?) RETURNING id",
+             [to, title[:200], long_html(item) + "\n#end", item["id"][:80], now_iso()])[0]["results"]
+    _RUN["blogger_outbox"] = r[0]["id"] if r else None
+    return "https://desk-os.blogspot.com/"  # the Worker mails it within 20 minutes; the next run checks it was sent
+
+
+def blogger_check(db, led) -> str:
+    """The previous blogger post is mailed after the press finishes; report how it went."""
+    oid = led.get("outbox")
+    if not oid:
+        return ""
+    r = db.q("SELECT status, error FROM outbox WHERE id = ?", [oid])[0]["results"]
+    if not r or r[0]["status"] in ("queued", "sending"):
+        return ""
+    led.pop("outbox", None)
+    return "" if r[0]["status"] == "sent" else f"the last blog post (outbox #{oid}) failed: {(r[0]['error'] or r[0]['status'])[:150]}"
+
+
+def pub_tumblr(item, text):
+    blog = env("DESKOS_TUMBLR_BLOG", TUMBLR_BLOG)
+    url = f"https://api.tumblr.com/v2/blog/{blog}.tumblr.com/post"
+    form = {"type": "text", "title": item["title"][:200], "body": long_html(item), "tags": ",".join(item.get("tags", [])), "native_inline_images": "false"}
+    h = oauth1.auth_header("POST", url, form, env("DESKOS_TUMBLR_CONSUMER_KEY"), env("DESKOS_TUMBLR_CONSUMER_SECRET"),
+                           env("DESKOS_TUMBLR_TOKEN"), env("DESKOS_TUMBLR_TOKEN_SECRET"))
+    st, body = http("POST", url, form=form, headers={"Authorization": h})
+    if st == 401:
+        raise RailError("tumblr: 401, the user token was revoked or is wrong (re-run press/oauth1.py tumblr-start)")
+    pid = ((ok_or_raise(st, body, "tumblr") or {}).get("response") or {}).get("id_string") or ((body.get("response") or {}).get("id"))
+    return f"https://{blog}.tumblr.com/post/{pid}"
+
+
+PUBLISH = {"bsky": pub_bsky, "mastodon": pub_mastodon, "nostr": pub_nostr, "discord": pub_discord, "facebook": pub_facebook, "pinterest": pub_pinterest,
+           "blogger": pub_blogger, "tumblr": pub_tumblr}
 HANDLES = {"bsky": lambda: "@" + env("DESKOS_BSKY_ID"), "mastodon": lambda: "@deskos@" + urllib.parse.urlparse(env("DESKOS_MASTODON_INSTANCE", "https://mastodon.social")).netloc,
-           "nostr": lambda: "npub (DESKOS_NOSTR_NSEC)", "discord": lambda: "DeskOS server webhook", "facebook": lambda: "via Buffer", "pinterest": lambda: "via Buffer"}
+           "nostr": lambda: "npub (DESKOS_NOSTR_NSEC)", "discord": lambda: "DeskOS server webhook", "facebook": lambda: "via Buffer", "pinterest": lambda: "deskos0871 via Buffer",
+           "blogger": lambda: "desk-os.blogspot.com (post-by-email)", "tumblr": lambda: "desk-os.tumblr.com"}
 
 
 # ---------------------------------------------------------------- run
@@ -427,6 +499,7 @@ def main(argv=None) -> int:
         print("CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN missing")
         return 2
     db = hv.D1(acc, tok)
+    _RUN["db"] = db
     at, day, now_ts = now_iso(), hv.today(), time.time()
     if env("DESKOS_PRESS") in ("off", "0"):
         print("press off (DESKOS_PRESS)")
@@ -446,6 +519,9 @@ def main(argv=None) -> int:
             continue
         row = rails.get(rail) or {"per_week": DEFAULT_PER_WEEK.get(rail, 3), "parked": 0}
         led = ledger.setdefault(rail, {})
+        if rail == "blogger" and a.live and (note := blogger_check(db, led)):
+            print(f"  blogger    previous {note}")
+            errors += 1
         if not creds(rail):
             report[rail] = {"status": "waiting", "detail": "no key yet"}
         elif row.get("parked"):
@@ -461,6 +537,9 @@ def main(argv=None) -> int:
                 url = PUBLISH[rail](item, texts[rail])
                 led.update({"last_at": now_iso(), "last_item": item["id"], "url": url, "items": ([item["id"]] + led.get("items", []))[:40]})
                 report[rail] = {"status": "ok", "detail": item["id"], "url": url}
+                if rail == "blogger":
+                    led["outbox"] = _RUN.pop("blogger_outbox", None)
+                    report[rail]["detail"] = f"{item['id']} queued as outbox #{led['outbox']}; mailed to the blog within 20 minutes"
                 posted += 1
                 if not (row.get("handle") or "").strip():
                     db.q("UPDATE rails SET handle = ?, updated_at = ? WHERE rail = ?", [HANDLES[rail](), at, rail])

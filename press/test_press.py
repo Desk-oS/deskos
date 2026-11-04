@@ -26,6 +26,7 @@ class FakeD1:
         self.content = content or []
         self.rails = rails or {}
         self.sql = []
+        self.outbox = []
 
     def q(self, sql, params=None):
         self.sql.append((sql, params))
@@ -46,6 +47,13 @@ class FakeD1:
                 if c["item_id"] == params[1]:
                     c["status"] = "posted"
             return [{"results": []}]
+        if sql.startswith("INSERT INTO outbox"):
+            self.outbox.append({"id": len(self.outbox) + 1, "to": params[0], "subject": params[1], "body": params[2], "ref": params[3], "status": "queued", "error": None})
+            return [{"results": [{"id": len(self.outbox)}]}]
+        if sql.startswith("SELECT status, error FROM outbox"):
+            return [{"results": [{"status": o["status"], "error": o["error"]} for o in self.outbox if o["id"] == params[0]]}]
+        if sql.startswith("SELECT title, org, deadline, url, source FROM notices"):
+            return [{"results": [{"title": "Rural water <supervision> & design", "org": "Ministry of Water", "deadline": FUT, "url": "https://x/a?b=1&c=2", "source": "ke_ppip"}]}]
         if sql.startswith("SELECT rail"):
             return [{"results": list(self.rails.values())}]
         return [{"results": []}]
@@ -126,7 +134,8 @@ class Run(unittest.TestCase):
             self.assertEqual(st[r], "ok", r)
         self.assertEqual(st["facebook"], "waiting")  # no Buffer key in this test
         self.assertEqual(st["tumblr"], "waiting")
-        self.assertIn("OAuth user token", last["rails"]["tumblr"]["detail"])
+        self.assertEqual(last["rails"]["tumblr"]["detail"], "no key yet")
+        self.assertEqual(st["blogger"], "waiting")
         self.assertEqual(last["posted"], 4)
         # the same item never goes to a rail twice, even when forced
         rc, out = run(db, ["--live", "--force"])
@@ -202,3 +211,74 @@ class Nostr(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NewRails(unittest.TestCase):
+    def test_pinterest_pins_to_the_tender_intelligence_board_with_a_deskos_card(self):
+        sent = []
+
+        def fake_http(method, url, data=None, headers=None, **kw):
+            q = data["query"]
+            if "organizations" in q:
+                return 200, {"data": {"account": {"organizations": [{"id": "o1"}]}}}
+            if "channels(" in q:
+                return 200, {"data": {"channels": [{"id": "pin1", "service": "pinterest", "name": "deskos0871", "isDisconnected": False}]}}
+            sent.append(data["variables"]["i"])
+            return 200, {"data": {"createPost": {"__typename": "PostActionSuccess", "post": {"id": "p2", "status": "sent"}}}}
+        it = {"id": "daily-x", "headline": "H", "body": "B.", "url": f"{p.SITE}/tenders/ke", "title": "Open tenders in Kenya", "card": 2}
+        p._BUF.clear()
+        with mock.patch.object(p, "http", fake_http), mock.patch.dict(os.environ, {"DESKOS_BUFFER_KEY": "k", "DESKOS_PINBOARD": "", "DESKOS_PIN_IMAGE": ""}):
+            p.pub_pinterest(it, "text")
+        pin = sent[0]["metadata"]["pinterest"]
+        self.assertEqual(pin["boardServiceId"], "1121959394610546924")
+        self.assertEqual((pin["title"], pin["url"]), ("Open tenders in Kenya", f"{p.SITE}/tenders/ke"))
+        self.assertEqual(sent[0]["assets"][0]["image"]["url"], f"{p.SITE}/press/pin-2.png")
+        for n in (1, 2, 3):  # the cards the pins point at ship with the Worker
+            self.assertTrue((Path(__file__).resolve().parent.parent / "worker" / "assets" / "press" / f"pin-{n}.png").is_file())
+
+    def test_blogger_queues_an_escaped_html_post_in_the_outbox_and_reports_a_failed_send_next_run(self):
+        db = FakeD1()
+        keys = {"DESKOS_BLOGGER_EMAIL": "me.secret@blogger.com"}
+        with mock.patch.dict(os.environ, keys):
+            rc, out = run(db, ["--live", "--only", "blogger"], publish={"blogger": p.pub_blogger})
+        self.assertEqual(rc, 0, out)
+        ob = db.outbox[0]
+        self.assertEqual(ob["to"], "me.secret@blogger.com")
+        self.assertTrue(ob["subject"].startswith("Open tenders in Kenya, ") or ob["subject"].startswith("Open tenders in South Africa, "))
+        self.assertIn('<a href="https://x/a?b=1&amp;c=2">Rural water &lt;supervision&gt; &amp; design</a>', ob["body"])
+        self.assertIn(f"{p.SITE}/tenders/", ob["body"])
+        self.assertTrue(ob["body"].endswith("#end"))
+        self.assertNotIn("unsubscribe", ob["body"].lower())
+        led = json.loads(db.settings["press_ledger"])["blogger"]
+        self.assertEqual(led["outbox"], 1)
+        self.assertIn("outbox #1", json.loads(db.settings["press_last"])["rails"]["blogger"]["detail"])
+        # the Worker failed to mail it: the next run says so (and does not repost the same item)
+        ob["status"], ob["error"] = "failed", "535 auth"
+        with mock.patch.dict(os.environ, keys):
+            rc, out = run(db, ["--live", "--only", "blogger"], publish={"blogger": p.pub_blogger})
+        self.assertEqual(rc, 1)
+        self.assertIn("failed: 535 auth", out)
+        self.assertEqual(len(db.outbox), 1)
+
+    def test_oauth1_signature_matches_the_published_reference_vector(self):
+        import oauth1
+        prm = {"include_entities": "true", "status": "Hello Ladies + Gentlemen, a signed OAuth request!", "oauth_consumer_key": "xvz1evFS4wEEPTGEFPHBog",
+               "oauth_nonce": "kYjzVBB8Y0ZFabxSWbWovY3uYSQ2pTgmZeNu2VS4cg", "oauth_signature_method": "HMAC-SHA1", "oauth_timestamp": "1318622958",
+               "oauth_token": "370773112-GmHxMAgYyLbNEtIKZeRNFsMKPR9EyMZeS9weJAEb", "oauth_version": "1.0"}
+        self.assertEqual(oauth1.signature("POST", "https://api.twitter.com/1.1/statuses/update.json", prm,
+                                          "kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw", "LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE"), "hCtSmYh+iHYCEqBWrE7C7hYmtUk=")
+
+    def test_tumblr_posts_a_signed_text_post_to_the_desk_os_blog(self):
+        got = {}
+
+        def fake_http(method, url, form=None, headers=None, **kw):
+            got.update(url=url, form=form, auth=headers["Authorization"])
+            return 201, {"meta": {"status": 201}, "response": {"id": 7, "id_string": "7"}}
+        it = {"id": "x", "headline": "H", "body": "B.", "url": f"{p.SITE}/tenders", "title": "T", "tags": ["tenders", "procurement"]}
+        env = {"DESKOS_TUMBLR_CONSUMER_KEY": "ck", "DESKOS_TUMBLR_CONSUMER_SECRET": "cs", "DESKOS_TUMBLR_TOKEN": "tk", "DESKOS_TUMBLR_TOKEN_SECRET": "ts"}
+        with mock.patch.object(p, "http", fake_http), mock.patch.dict(os.environ, env):
+            self.assertEqual(p.pub_tumblr(it, ""), "https://desk-os.tumblr.com/post/7")
+        self.assertEqual(got["url"], "https://api.tumblr.com/v2/blog/desk-os.tumblr.com/post")
+        self.assertEqual((got["form"]["type"], got["form"]["tags"]), ("text", "tenders,procurement"))
+        for k in ("oauth_consumer_key=\"ck\"", "oauth_token=\"tk\"", "oauth_signature=", "HMAC-SHA1"):
+            self.assertIn(k, got["auth"])

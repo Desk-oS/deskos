@@ -13,7 +13,7 @@ Live at **https://deskos.deskos.workers.dev** (one Cloudflare Worker + D1, free 
 | AI scoring | Only with the buyer's own Gemini / Groq / OpenRouter key, stored encrypted (AES-GCM). DeskOS has no model. |
 | Leads | OpenStreetMap listings only (name, city, email as listed). One hunt per day. |
 | Cold email | Truthful first touch offering the free desk, with unsubscribe link and postal address. Stays off until `POSTAL_ADDRESS` is set. |
-| Press | `press/press.py`, right after the daily harvest: one post a day on the company accounts (Bluesky, Mastodon, Nostr, the DeskOS Discord, Facebook via Buffer). A post the owner queued in the console, otherwise a country spotlight with the real open-notice count and sources. Public posts on our own accounts only; each rail starts when its key is a GitHub secret. Tumblr, DEV, Reddit, Medium, Quora, itch.io and Pinterest wait (reasons in the console). |
+| Press | `press/press.py`, right after the daily harvest: one post a day on the company accounts (Bluesky, Mastodon, Nostr, the DeskOS Discord, Facebook and Pinterest via Buffer, the desk-os Blogger blog by post-by-email through the Worker's outbox, Tumblr). A post the owner queued in the console, otherwise a country spotlight with the real open-notice count and sources. Public posts on our own accounts only; each rail starts when its key is a GitHub secret. DEV, Reddit, Medium, Quora and itch.io wait (reasons in the console). |
 | Pro | Whop checkout. Not open until `WHOP_URL_PRO` and `WHOP_WEBHOOK_SECRET` are set. |
 
 The previous DeskOS (fabricated signals, firms, telemetry) is archived and was **not** imported.
