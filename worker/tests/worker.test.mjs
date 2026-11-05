@@ -475,7 +475,7 @@ test("v2 ramp 10/25/50 from 5 Nov 2026 caps the day; brake on bounces and stops"
   assert.equal(outreachRamp(Date.parse("2026-11-19T00:00:00Z")), 50);
   assert.equal(brakeReason(19, 9, 9), "");
   assert.equal(brakeReason(40, 2, 1), "");
-  assert.match(brakeReason(40, 3, 0), /bounces/);
+  assert.equal(brakeReason(40, 20, 0), ""); // owner 2026-11-04: a wrong address is not a failure
   assert.match(brakeReason(40, 0, 2), /stop/);
   armMail(env);
   env.AUTO_OUTREACH = "on"; env.POSTAL_ADDRESS = "PO Box 1, Harare, Zimbabwe";
@@ -484,8 +484,10 @@ test("v2 ramp 10/25/50 from 5 Nov 2026 caps the day; brake on bounces and stops"
   env.OUTREACH_START = "2020-01-01";
   const old = new Date(Date.now() - 2 * 864e5).toISOString(); // sent earlier this week: not today's ramp
   for (let i = 0; i < 20; i++) env.DB.db.exec(`INSERT INTO outbox (to_email, subject, body, kind, status, created_at, sent_at) VALUES ('p${i}@x.test', 's', 'b', 'first', 'sent', '${old}', '${old}')`);
-  for (let i = 0; i < 2; i++) env.DB.db.exec(`INSERT INTO mail_suppress (email, reason, at) VALUES ('p${i}@x.test', 'bounced', '${iso()}')`);
-  assert.match((await queueFirstTouches(env)).brake || "", /bounces/);
+  for (let i = 0; i < 20; i++) env.DB.db.exec(`INSERT INTO mail_suppress (email, reason, at) VALUES ('p${i}@x.test', 'bounced', '${iso()}')`);
+  assert.equal((await queueFirstTouches(env)).brake || "", "", "owner 2026-11-04: wrong addresses never brake");
+  for (let i = 0; i < 2; i++) env.DB.db.exec(`INSERT INTO dnc (entry, reason, created_at) VALUES ('s${i}@x.test', 'reply_stop', '${iso()}')`);
+  assert.match((await queueFirstTouches(env)).brake || "", /stop/, "human stops still brake");
 });
 test("v2 replies: stop is honoured, a real reply gets the links in-thread, out-of-office is ignored, bounces suppress", async () => {
   armMail(env);
