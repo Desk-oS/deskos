@@ -18,6 +18,7 @@ import {
   FAVICON_SVG, adminLoginPage, adminShell, deskPage, freePage, guidePage, guidesIndex, landingPage, linkProblemPage, lostPage, messagePage, orderPage, startPage, sourcesPage, tendersCountry, tendersIndex, termsPage,
 } from "./pages.js";
 import { FREE_PAGES } from "./free.js";
+import { AWARD_COUNTRIES, awardStats, awardsCountry, awardsFor, awardsIndex, comparePage, countrySummary, noticeBids } from "./awards.js";
 import { buildPdf } from "./pdf.js";
 import {
   checkSubToken, checkoutUrl, confirmSub, createOrder, deliver, leaveSub, orderFromRequest, orderLink, packFile, packList, packType,
@@ -398,10 +399,18 @@ async function adminApi(env, ctx, request, url, path) {
     case "leads": {
       const st = String(url.searchParams.get("status") || "new");
       const rows = st === "all"
-        ? (await DB.prepare("SELECT * FROM leads ORDER BY updated_at DESC LIMIT 200").all()).results
-        : (await DB.prepare("SELECT * FROM leads WHERE status = ? ORDER BY updated_at DESC LIMIT 200").bind(st).all()).results;
+        ? (await DB.prepare("SELECT * FROM leads ORDER BY source = 'wb_award' DESC, updated_at DESC LIMIT 200").all()).results
+        : (await DB.prepare("SELECT * FROM leads WHERE status = ? ORDER BY source = 'wb_award' DESC, updated_at DESC LIMIT 200").bind(st).all()).results;
       const counts = (await DB.prepare("SELECT status, COUNT(*) AS n FROM leads GROUP BY status").all()).results.reduce((o, r) => ((o[r.status] = r.n), o), {});
       return json({ ok: true, leads: rows || [], counts });
+    }
+    case "awards": {
+      // price benchmarks and rejection reasons for memos and Bid Checks
+      const cc = String(url.searchParams.get("cc") || "").toUpperCase();
+      const nid = String(url.searchParams.get("notice") || "");
+      if (nid) return json({ ok: true, bids: await noticeBids(env, nid) });
+      if (!AWARD_COUNTRIES[cc]) return json({ ok: false, error: "pick one of the award countries" }, 400);
+      return json({ ok: true, awards: await awardsFor(env, { cc, q: url.searchParams.get("q") || "", pro: true, limit: 100 }), summary: await countrySummary(env, cc) });
     }
     case "leads/hunt": {
       if (!(await meterTake(DB, "hunt_manual", CAPS.hunts_manual_day))) return json({ ok: false, error: `manual hunt limit (${CAPS.hunts_manual_day} a day) reached` }, 429);
@@ -559,6 +568,17 @@ async function deskApi(env, ctx, request, unit, action) {
   const DB = env.DB;
   const id = unit.unit_id;
   switch (action) {
+    case "awards": {
+      // Free: own country, last 30 days. Pro: any award country, a year back, sector search, evaluated price range, subcontract radar.
+      const pro = unit.plan === "pro";
+      const own = AWARD_COUNTRIES[unit.country_code] ? unit.country_code : "";
+      const want = String(body.cc || "").toUpperCase();
+      const cc = pro && AWARD_COUNTRIES[want] ? want : own || (pro ? "KE" : "");
+      if (!cc) return json({ ok: true, cc: "", awards: [], pro, countries: AWARD_COUNTRIES, note: "Award Radar covers 18 Southern and East African countries. Pro desks can open any of them." });
+      const rows = await awardsFor(env, { cc, q: pro ? body.q : "", pro });
+      const sum = pro ? await countrySummary(env, cc) : null;
+      return json({ ok: true, cc, pro, awards: rows, foreign: sum ? sum.foreign : [], summary: sum && { notices: sum.notices, avg_bidders: sum.avg_bidders, rejected: sum.rejected, admin: sum.admin }, stats: await awardStats(env), countries: AWARD_COUNTRIES });
+    }
     case "signal_add": {
       const title = clip(body.title, 300);
       if (!title) return json({ ok: false, error: "Give the signal a title." }, 400);
@@ -711,7 +731,7 @@ async function route(request, env, ctx) {
     if (path === "/favicon.svg" || path === "/favicon.ico") return new Response(FAVICON_SVG, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
     if (path === "/robots.txt") return text(`User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /os/\nAllow: /\nSitemap: ${publicUrl(env)}/sitemap.xml\n`, 200, { "Cache-Control": "public, max-age=86400" });
     if (path === "/sitemap.xml") {
-      const locs = ["/", "/start", "/guides", "/terms", "/tenders", "/sources", ...Object.keys(DESKS).flatMap((d) => [`/guides/${d}`, `/sample/${d}`]),
+      const locs = ["/", "/start", "/guides", "/terms", "/tenders", "/sources", "/awards", "/compare", ...Object.keys(AWARD_COUNTRIES).map((cc) => `/awards/${cc.toLowerCase()}`), ...Object.keys(DESKS).flatMap((d) => [`/guides/${d}`, `/sample/${d}`]),
         ...Object.keys(FREE_PAGES).map((s) => `/free/${s}`), ...Object.values(REGIONS).flatMap((r) => Object.keys(r.countries)).map((cc) => `/tenders/${cc.toLowerCase()}`)];
       return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${locs.map((l) => `<url><loc>${publicUrl(env)}${l}</loc></url>`).join("")}</urlset>`, { headers: { "Content-Type": "application/xml", "Cache-Control": "public, max-age=86400" } });
     }
@@ -761,6 +781,13 @@ async function route(request, env, ctx) {
           return html(messagePage("Tumblr is connected", "DeskOS received the authorisation. You can close this tab."), 200, { "Cache-Control": "no-store" });
         }
         if (path === "/tenders") return html(tendersIndex(await harvestCounts(env), await harvestState(env)), 200, { "Cache-Control": "public, max-age=600" });
+        if (path === "/awards") return html(awardsIndex(await awardStats(env)), 200, { "Cache-Control": "public, max-age=1800" });
+        if (path === "/compare") return html(comparePage(await awardStats(env)), 200, { "Cache-Control": "public, max-age=3600" });
+        const ac = /^\/awards\/([a-z]{2})$/.exec(path);
+        if (ac && AWARD_COUNTRIES[ac[1].toUpperCase()]) {
+          const cc = ac[1].toUpperCase();
+          return html(awardsCountry(cc, await countrySummary(env, cc), await awardsFor(env, { cc, days: 90, limit: 40 }), await awardStats(env)), 200, { "Cache-Control": "public, max-age=1800" });
+        }
         if (path === "/sources") return html(sourcesPage(await harvestCounts(env), await harvestState(env)), 200, { "Cache-Control": "public, max-age=600" });
         const tc = /^\/tenders\/([a-z]{2})$/.exec(path);
         if (tc && regionOf(tc[1].toUpperCase())) {
@@ -869,7 +896,7 @@ async function route(request, env, ctx) {
       }
 
       // ---------------- buyer desk
-      const dm = /^\/os\/([a-z]+-[a-z0-9]{10})(?:\/(api\/[a-z_]+|export\.csv))?$/.exec(path);
+      const dm = /^\/os\/([a-z]+-[a-z0-9]{10})(?:\/(api\/[a-z_]+|export\.csv|pack\/[A-Za-z0-9._-]+))?$/.exec(path);
       if (dm) {
         const unitId = dm[1];
         if (method === "GET" && !dm[2] && url.searchParams.get("k")) {
@@ -882,7 +909,15 @@ async function route(request, env, ctx) {
         if (method === "GET" && !dm[2]) {
           if (unit.last_seen.slice(0, 10) !== today()) await env.DB.prepare("UPDATE units SET last_seen = ? WHERE unit_id = ?").bind(nowIso(), unitId).run();
           const key = unit.ai_key_sealed ? await openSecret(env.DESKOS_LICENSE_SECRET, unit.ai_key_sealed) : "";
-          return html(deskPage({ unit: unitView(unit, { hint: maskKey(key), sources: await unitSources(env, unit) }), signals: await signalsOf(env, unitId), calculators: DESKS[unit.desk].calculators, whop_url: checkoutUrl(env, "pro"), services: deskServices(env) }));
+          return html(deskPage({ unit: unitView(unit, { hint: maskKey(key), sources: await unitSources(env, unit) }), signals: await signalsOf(env, unitId), calculators: DESKS[unit.desk].calculators, whop_url: checkoutUrl(env, "pro"), services: deskServices(env), pack: unit.plan === "pro" ? packList() : [] }));
+        }
+        if (method === "GET" && dm[2] && dm[2].startsWith("pack/")) {
+          // The Bid and Proposal Pack is included in Pro.
+          if (unit.plan !== "pro") return html(messagePage("A Pro feature", "The Bid and Proposal Pack is included in Pro. You can also buy it on its own from the plans page.", false), 402);
+          const f = dm[2].slice(5);
+          const bytes = packFile(f);
+          if (!bytes) return html(messagePage("Not found", "That file is not in the pack.", false), 404);
+          return new Response(bytes, { headers: { "Content-Type": packType(f), "Content-Disposition": `attachment; filename="${f}"`, "Cache-Control": "private, no-store" } });
         }
         if (method === "GET" && dm[2] === "export.csv") {
           if (unit.plan !== "pro") return json({ ok: false, error: "CSV export is a Pro feature." }, 402);

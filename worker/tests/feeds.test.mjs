@@ -61,6 +61,19 @@ test("catalog: every country has one region, regions and sources are consistent 
   for (const s of SOURCES) for (const r of s.regions) assert.ok(REGION_IDS.includes(r), `${s.id} ${r}`);
 });
 
+test("Kenya PPIP cost to bid rides into the signal note, and AGPO works as a keyword", async () => {
+  seed(env);
+  env.DB.db.prepare("UPDATE notices SET value = 'Security KES 200,000 · no fee · AGPO reserved' WHERE ext_id = 'KE-1'").run();
+  env.DB.db.prepare("UPDATE notices SET value = 'USD 2,000,000' WHERE ext_id = 'ZA-3'").run();
+  const u = await createUnit(env, { firm_name: "Youth Works", email: "y@yw.test", desk: "tender_esg", country_code: "KE" });
+  assert.equal(env.DB.one("SELECT notes FROM signals WHERE unit_id = ? AND ext_id = 'KE-1'", u.unit_id).notes, "Cost to bid: Security KES 200,000 · no fee · AGPO reserved");
+  assert.equal(env.DB.one("SELECT notes FROM signals WHERE unit_id = ? AND ext_id = 'ZA-3'", u.unit_id).notes, ""); // other sources' value is a contract size, not a cost to bid
+  await env.DB.prepare("DELETE FROM signals WHERE unit_id = ?").bind(u.unit_id).run();
+  await env.DB.prepare("UPDATE units SET keywords = 'agpo' WHERE unit_id = ?").bind(u.unit_id).run();
+  await deliverToUnit(env, { ...u, keywords: "agpo", plan: "pro" });
+  assert.deepEqual(extIds(u.unit_id), ["KE-1"]);
+});
+
 test("region and source choices are cleaned: free keeps one region, all sources ticked means no filter", () => {
   assert.deepEqual(cleanRegions(["AFRICA", "EUROPE", "NOPE"], "free"), ["AFRICA"]);
   assert.deepEqual(cleanRegions(["AFRICA", "EUROPE", "AFRICA", "GLOBAL"], "pro"), ["AFRICA", "EUROPE", "GLOBAL"]);

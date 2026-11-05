@@ -179,3 +179,20 @@ CREATE TABLE IF NOT EXISTS source_runs (
 );
 -- a desk's source choice (Pro). No row, or an empty list, means every source.
 CREATE TABLE IF NOT EXISTS unit_sources (unit_id TEXT PRIMARY KEY, sources TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '');
+
+-- Award Radar (harvest/awards.py): World Bank Contract Award notices for Southern and East Africa,
+-- and every bidder each notice names (awarded, evaluated, rejected with the published reason).
+CREATE TABLE IF NOT EXISTS awards (
+  notice_id TEXT PRIMARY KEY, cc TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, project TEXT NOT NULL DEFAULT '',
+  method TEXT NOT NULL DEFAULT '', grp TEXT NOT NULL DEFAULT '', day TEXT NOT NULL DEFAULT '', bidders INTEGER NOT NULL DEFAULT 0,
+  winner TEXT NOT NULL DEFAULT '', winner_cc TEXT NOT NULL DEFAULT '', currency TEXT NOT NULL DEFAULT '', amount REAL,
+  rejected INTEGER NOT NULL DEFAULT 0, admin_rejected INTEGER NOT NULL DEFAULT 0, foreign_win INTEGER NOT NULL DEFAULT 0,
+  url TEXT NOT NULL DEFAULT '', added TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_awards_cc_day ON awards(cc, day);
+CREATE TABLE IF NOT EXISTS award_bids (
+  notice_id TEXT NOT NULL, firm_id TEXT NOT NULL, firm TEXT NOT NULL, firm_cc TEXT NOT NULL DEFAULT '', firm_country TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', currency TEXT NOT NULL DEFAULT '', amount REAL, org INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (notice_id, firm_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_award_bids_firm ON award_bids(firm_id);

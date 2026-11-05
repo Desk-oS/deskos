@@ -102,12 +102,14 @@ export async function deliverToUnit(env, unit, opts = {}) {
   const args = [...regions, since, today()];
   if (sources.length) { where.push(`n.source IN (${sources.map(() => "?").join(", ")})`); args.push(...sources); }
   if (kws.length) {
-    where.push(`(${kws.map(() => "lower(n.title || ' ' || n.org || ' ' || n.kind || ' ' || n.method) LIKE ? ESCAPE '\\'").join(" OR ")})`);
+    where.push(`(${kws.map(() => "lower(n.title || ' ' || n.org || ' ' || n.kind || ' ' || n.method || ' ' || n.value) LIKE ? ESCAPE '\\'").join(" OR ")})`);
     args.push(...kws.map(likeEsc));
   }
-  const sql = `INSERT OR IGNORE INTO signals (unit_id, source, ext_id, title, org, country, kind, deadline, url, contact, created_at)
+  // Where the portal publishes it (Kenya PPIP today), the cost to bid rides along as the signal's note.
+  const sql = `INSERT OR IGNORE INTO signals (unit_id, source, ext_id, title, org, country, kind, deadline, url, contact, notes, created_at)
     SELECT ?, n.source, n.ext_id, n.title, n.org, n.country,
-      n.kind || CASE WHEN n.kind != '' AND n.method != '' THEN ' · ' ELSE '' END || n.method, n.deadline, n.url, n.contact, ?
+      n.kind || CASE WHEN n.kind != '' AND n.method != '' THEN ' · ' ELSE '' END || n.method, n.deadline, n.url, n.contact,
+      CASE WHEN n.source = 'ke_ppip' AND n.value != '' THEN 'Cost to bid: ' || n.value ELSE '' END, ?
     FROM notices n WHERE ${where.join(" AND ")}
       AND NOT EXISTS (SELECT 1 FROM signals s WHERE s.unit_id = ? AND s.source = n.source AND s.ext_id = n.ext_id)
     ORDER BY (n.cc = ?) DESC, n.added DESC, n.deadline LIMIT ?`;

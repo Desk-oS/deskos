@@ -5,6 +5,7 @@ import { FREE_PAGES } from "./free.js";
 import { ALL_COUNTRIES, INTAKE, checkoutUrl } from "./shop.js";
 import { guideBlocks, guideTitle } from "./guides.js";
 import { esc } from "./lib.js";
+import { compareTable } from "./awards.js";
 
 export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#12355b"/><rect x="12" y="14" width="40" height="26" rx="4" fill="#e8f1fb"/><rect x="17" y="19" width="12" height="4" rx="1.5" fill="#2e7d5b"/><rect x="17" y="26" width="22" height="3" rx="1.5" fill="#9bb3cc"/><rect x="17" y="32" width="16" height="3" rx="1.5" fill="#9bb3cc"/><rect x="26" y="40" width="12" height="6" fill="#e8f1fb"/><rect x="18" y="46" width="28" height="4" rx="2" fill="#f2b84b"/></svg>`;
 
@@ -30,6 +31,7 @@ textarea{min-height:90px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:e
 .muted{color:var(--mut)}.bad{color:var(--bad);font-weight:600}.small{font-size:13px}.note{background:#fff8e6;border:1px solid #f1d9a6;border-radius:10px;padding:12px 14px}
 .ok-box{background:#e9f6ee;border:1px solid #b9e0c6;border-radius:10px;padding:12px 14px}.err-box{background:#fdecea;border:1px solid #f5c2bd;border-radius:10px;padding:12px 14px}
 table{width:100%;border-collapse:collapse;background:#fff}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}th{font-size:12px;text-transform:uppercase;color:var(--mut)}
+table.compare th[scope=row]{text-transform:none;font-size:14px;color:inherit;font-weight:600}table.compare td.win{background:#eef7ee}table.compare thead th:nth-child(2){color:#12355b}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}.tabs button{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
 .tabs button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
 .calc{margin-bottom:14px}.calc .outs{background:#eef7f1;border-radius:8px;padding:10px;margin-top:10px}.calc .outs div{display:flex;justify-content:space-between;gap:10px}
@@ -42,7 +44,7 @@ a.card.free{text-decoration:none;color:var(--ink);display:block}a.card.free:hove
 `;
 
 export function layout(title, body, opts = {}) {
-  const nav = opts.nav === false ? "" : `<nav><a href="/tenders">Open tenders</a><a href="/#free">Free tools</a><a href="/#plans">Plans and services</a><a href="/guides">Guides</a><a href="/start">Get a free desk</a></nav>`;
+  const nav = opts.nav === false ? "" : `<nav><a href="/tenders">Open tenders</a><a href="/awards">Award Radar</a><a href="/compare">Compare</a><a href="/#free">Free tools</a><a href="/#plans">Plans and services</a><a href="/guides">Guides</a><a href="/start">Get a free desk</a></nav>`;
   const scripts = (opts.scripts || []).map((s) => `<script src="${esc(s)}" defer></script>`).join("");
   const data = opts.data ? `<script type="application/json" id="page-data">${JSON.stringify(opts.data).replace(/</g, "\\u003c")}</script>` : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -50,7 +52,7 @@ export function layout(title, body, opts = {}) {
 ${opts.noindex ? '<meta name="robots" content="noindex">' : ""}<link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>${CSS}</style></head>
 <body><header class="top"><div class="wrap"><a class="brand" href="/"><img src="/favicon.svg" alt="">DeskOS</a>${nav}</div></header>
 <main class="wrap">${body}</main>
-<footer class="wrap"><a href="/">Home</a><a href="/tenders">Open tenders</a><a href="/sources">Sources</a><a href="/guides">Guides</a><a href="/terms">Terms and privacy</a><a href="/lost">Lost your desk link?</a><a href="https://jacarandalabs.pages.dev/">A Jacaranda Labs venture</a><span>DeskOS ${VERSION}</span></footer>
+<footer class="wrap"><a href="/">Home</a><a href="/tenders">Open tenders</a><a href="/awards">Award Radar</a><a href="/compare">DeskOS vs Jorpex and Devex</a><a href="/sources">Sources</a><a href="/guides">Guides</a><a href="/terms">Terms and privacy</a><a href="/lost">Lost your desk link?</a><a href="https://jacarandalabs.pages.dev/">A Jacaranda Labs venture</a><span>DeskOS ${VERSION}</span></footer>
 ${data}${scripts}</body></html>`;
 }
 
@@ -94,6 +96,8 @@ export function landingPage(env) {
 <p class="lead">DeskOS reads ${SOURCE_COUNT} public tender sources every morning (the World Bank, UN agencies, UNDP, EBRD, the EU's TED and national portals on four continents) and puts what is open in the regions you choose on one calm desk, beside the ten calculators your trade otherwise does by hand at midnight. For tender firms, clearing agents and safari operators. Free, no card.</p>
 <p><a class="btn" href="/start">Get your free desk</a> <a class="btn alt" href="/tenders">See open tenders in your country</a></p></section>
 <h2>Sound familiar?</h2><div class="grid">${pains}</div>
+<h2 id="compare">Tender alerts find the work. DeskOS helps you win it.</h2><p class="muted">Most small firms do not lose because they missed the notice. They lose on paperwork, on the technical score, or on a price they set without knowing what wins. Here is how DeskOS compares with the two services our customers mention most.</p>${compareTable()}
+<p><a class="btn small" href="/awards">See who won in your country</a> <a class="btn small alt" href="/compare">The full comparison</a></p>
 <h2 id="free">Free for anyone, no sign-up</h2><p class="muted">Take what helps. If DeskOS earns a place in your week, you will come back for the rest.</p><div class="grid">${free}</div>
 <h2 id="desks">Three desks</h2><div class="grid">${desks}</div>
 <h2 id="plans">When you want more than a tool</h2><p class="muted">Pro is self-serve. Bid Desk, the memo and the setup call are done by a person, inside the time we state.</p><div class="grid">${plans}</div>
@@ -139,15 +143,17 @@ export function deskPage(data, opts = {}) {
   return layout(`${sample ? "Sample: " : ""}${d.name} · DeskOS`, `${head}
 <section style="padding-top:22px"><h1 style="font-size:26px">${esc(data.unit.firm_name)}</h1>
 <p class="muted">${esc(d.name)} · ${esc(data.unit.country_name)} · <span class="pill ${data.unit.plan === "pro" ? "ok" : ""}">${data.unit.plan === "pro" ? "Pro" : "Free"}</span></p></section>
-<div class="tabs" id="tabs"><button data-tab="signals" class="on">Signals</button><button data-tab="calcs">Calculators</button><button data-tab="profile">Assets and keywords</button><button data-tab="ai">AI key</button><button data-tab="plan">Plan</button><button data-tab="files">Downloads</button></div>
+<div class="tabs" id="tabs"><button data-tab="signals" class="on">Signals</button>${d.feed ? `<button data-tab="awards">Awards</button>` : ""}<button data-tab="calcs">Calculators</button><button data-tab="profile">Assets and keywords</button><button data-tab="ai">AI key</button><button data-tab="plan">Plan</button><button data-tab="files">Downloads</button></div>
 <section data-pane="signals"><div class="note small">${esc(d.feed_note)}</div>${d.feed ? `<div class="card" id="feed-prefs" style="margin-top:12px"></div>` : ""}<div id="signals-tools" class="row" style="margin:12px 0"></div><div id="signals"></div></section>
+${d.feed ? `<section data-pane="awards" class="hide"><div class="note small">Award Radar: who won World Bank-financed contracts, at what price, against how many bidders. Free desks see their own country for the last 30 days; Pro opens 18 countries, a full year, sector search, the price range of the evaluated bids and the subcontract radar.</div><div id="awards" style="margin-top:12px"></div></section>` : ""}
 <section data-pane="calcs" class="hide"><p class="muted small">Yellow fields are inputs. Percentages as percentages (15 = 15%). Results are estimates.</p><div id="calcs" class="grid"></div></section>
 <section data-pane="profile" class="hide"><div class="card" id="profile"></div></section>
 <section data-pane="ai" class="hide"><div class="card" id="ai"></div></section>
 <section data-pane="plan" class="hide"><div class="card" id="plan"></div></section>
 <section data-pane="files" class="hide"><div class="card"><h3>Downloads</h3><ul>
 <li><a href="/files/DeskOS-${d.id}-workbook.xlsx">Excel workbook</a> (the same ten calculators, a signals log and an assets sheet)</li>
-<li><a href="/guides/${d.id}">Guide (web page)</a> · <a href="/guides/${d.id}.pdf">Guide (PDF)</a></li></ul></div></section>`,
+<li><a href="/guides/${d.id}">Guide (web page)</a> · <a href="/guides/${d.id}.pdf">Guide (PDF)</a></li>
+${(data.pack || []).length ? `<li><b>Bid and Proposal Pack</b> (included in Pro): ${data.pack.map((f) => `<a href="/os/${esc(data.unit.unit_id)}/pack/${esc(f)}">${esc(f)}</a>`).join(" · ")}</li>` : ""}</ul></div></section>`,
   { scripts: ["/static/desk.js"], data: { ...data, sample, providers: AI_PROVIDERS, plans: PLANS,
     regions: Object.entries(REGIONS).map(([id, r]) => [id, r.label]), sources: SOURCES.map((x) => [x.id, x.short, x.covers, Boolean(x.needs_key)]) }, noindex: true, nav: sample ? undefined : false });
 }

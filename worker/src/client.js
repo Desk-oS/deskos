@@ -89,7 +89,47 @@ export function deskApp(CALC) {
     if (!t) return;
     tabs.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b === t); });
     document.querySelectorAll("[data-pane]").forEach(function (p) { p.classList.toggle("hide", p.getAttribute("data-pane") !== t.getAttribute("data-tab")); });
+    if (t.getAttribute("data-tab") === "awards" && !awardsLoaded) loadAwards();
   });
+
+  // ---- award radar
+  var awardsLoaded = false;
+  function money(cur, amt) { return amt > 0 ? (cur ? cur + " " : "") + Math.round(amt).toLocaleString("en-US") : ""; }
+  function loadAwards(cc, q) {
+    var box = document.getElementById("awards");
+    if (!box) return;
+    if (D.sample) { clear(box).appendChild(el("p", { class: "muted", text: "Award Radar opens on your own desk. It lists who won public contracts in your country, the signed price and how many firms bid." })); awardsLoaded = true; return; }
+    clear(box).appendChild(el("p", { class: "muted", text: "Loading awards…" }));
+    api("awards", { cc: cc || "", q: q || "" }).then(function (j) {
+      awardsLoaded = true;
+      clear(box);
+      if (j.pro) {
+        var opts = Object.keys(j.countries).map(function (k) { return el("option", { value: k, selected: k === j.cc, text: j.countries[k] }); });
+        var sel = el("select", { id: "aw-cc" }, opts);
+        var qi = el("input", { id: "aw-q", placeholder: "Sector words, e.g. water, audit, roads", value: q || "" });
+        box.appendChild(el("div", { class: "row", style: "margin-bottom:10px" }, [sel, qi, el("button", { class: "btn small", text: "Show", on: { click: function () { loadAwards(sel.value, qi.value); } } })]));
+        if (j.summary) box.appendChild(el("p", { class: "small muted", text: j.summary.notices + " awards in 12 months · " + (j.summary.avg_bidders || "-") + " bidders on average · " + j.summary.rejected + " bids set aside, " + j.summary.admin + " of them on paperwork" }));
+      }
+      if (!j.cc) { box.appendChild(el("p", { class: "muted", text: j.note })); return; }
+      if (!j.awards.length) box.appendChild(el("p", { class: "muted", text: "No award notices for this country in this window yet." }));
+      else {
+        var head = ["Date", "Contract", "Bidders", "Winner", "Signed price"].concat(j.pro ? ["Evaluated bids"] : []);
+        var rows = j.awards.map(function (a) {
+          return el("tr", {}, [el("td", { class: "small", text: a.day }),
+            el("td", {}, [el("a", { href: a.url, target: "_blank", rel: "noopener", text: a.title }), el("div", { class: "small muted", text: a.method })]),
+            el("td", { text: String(a.bidders || "") }), el("td", { text: a.winner + (a.winner_cc && a.winner_cc !== j.cc ? " (" + a.winner_cc + ")" : "") }),
+            el("td", { class: "small", text: money(a.currency, a.amount) })].concat(j.pro ? [el("td", { class: "small", text: a.low ? money(a.currency, a.low) + (a.high > a.low ? " to " + money(a.currency, a.high) : "") : "" })] : []));
+        });
+        box.appendChild(el("div", { class: "card", style: "overflow-x:auto" }, [el("table", {}, [el("thead", {}, [el("tr", {}, head.map(function (h) { return el("th", { text: h }); }))]), el("tbody", {}, rows)])]));
+      }
+      if (j.pro && j.foreign && j.foreign.length) {
+        box.appendChild(el("h3", { text: "Subcontract radar" }));
+        box.appendChild(el("p", { class: "small muted", text: "Firms from outside the region that won here in the last year. Local partners and subcontractors usually do part of this work." }));
+        box.appendChild(el("ul", { class: "small" }, j.foreign.map(function (f) { return el("li", {}, [el("b", { text: f.winner + " (" + f.winner_cc + ")" }), " " + f.day + ": ", el("a", { href: f.url, target: "_blank", rel: "noopener", text: f.title })]); })));
+      }
+      if (!j.pro) box.appendChild(el("p", { class: "small" }, ["Your country, last 30 days. Pro opens all 18 countries, a full year, sector search, the evaluated price range and the subcontract radar. ", D.whop_url ? el("a", { href: D.whop_url, target: "_blank", rel: "noopener", text: "Upgrade to Pro" }) : null]));
+    }).catch(function (e) { awardsLoaded = false; clear(box).appendChild(el("p", { class: "muted", text: (e && e.message) || "Could not load awards." })); });
+  }
 
   // ---- signals
   var STAT = ["new", "reviewing", "pursuing", "submitted", "won", "lost", "skipped"];
@@ -319,6 +359,16 @@ export function consoleApp() {
   }
   function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
   function toast(t) { var b = el("div", { class: "toast", text: t }); document.body.appendChild(b); setTimeout(function () { b.remove(); }, 5000); }
+  // Award leads keep a JSON note: t title, c country, d day, n bidders, r role, h how the contact was found, p page.
+  function leadNote(l) {
+    if (l.source !== "wb_award") return l.note ? [el("div", { class: "muted", text: l.note })] : [];
+    var n = {};
+    try { n = JSON.parse(l.note || "{}"); } catch (e) { n = {}; }
+    var out = [el("div", { class: "muted", text: "Bid: " + (n.t || "?") + " (" + (n.c || l.country_code) + ", " + (n.d || "") + (n.n ? ", " + n.n + " bidders" : "") + ")" })];
+    if (n.h) out.push(el("div", { class: "muted", text: "Email from: " + n.h + (n.p ? " " + n.p : "") }));
+    if (l.status === "no_email") out.push(el("div", {}, [el("a", { href: "https://www.linkedin.com/search/results/companies/?keywords=" + encodeURIComponent(l.name), target: "_blank", rel: "noopener", text: "Find on LinkedIn" })]));
+    return out;
+  }
   function api(path, body) {
     return fetch("/api/" + path, { method: body ? "POST" : "GET", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Requested-With": "deskos-console" }, body: body ? JSON.stringify(body) : undefined })
       .then(function (r) { if (r.status === 401) { location.href = "/admin"; throw new Error("Logged out"); } return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }); })
@@ -401,7 +451,7 @@ export function consoleApp() {
             el("td", {}, [el("b", { text: l.name }), el("div", { class: "small muted", text: l.category + " · " + l.desk })]),
             el("td", { class: "small" }, [l.email || "-", l.website ? el("div", {}, [el("a", { href: /^https?:/.test(l.website) ? l.website : "https://" + l.website, target: "_blank", rel: "noopener", text: l.website })]) : null, l.phone ? el("div", { text: l.phone }) : null]),
             el("td", { class: "small", text: [l.city, l.country_code].filter(Boolean).join(", ") }),
-            el("td", { class: "small" }, [l.status, l.note ? el("div", { class: "muted", text: l.note }) : null, el("div", {}, [el("a", { href: l.source_url, target: "_blank", rel: "noopener", text: "listing" })])]),
+            el("td", { class: "small" }, [l.status].concat(leadNote(l), [el("div", {}, [el("a", { href: l.source_url, target: "_blank", rel: "noopener", text: l.source === "wb_award" ? "award notice" : "listing" })])])),
             el("td", {}, ["replied", "dnc", "skip", "new"].map(function (s) { return el("button", { class: "btn small alt", style: "margin:2px", text: s === "new" ? "reset" : s, on: { click: function () { api("leads/status", { lead_id: l.lead_id, status: s }).then(function () { views.leads(status); }).catch(fail); } } }); }).concat(l.email ? [el("button", { class: "btn small alt", style: "margin:2px", text: "preview", on: { click: function () { api("outreach/preview", { lead_id: l.lead_id }).then(function (r) { alert(r.subject + "\n\n" + r.body); }).catch(fail); } } })] : [])),
           ]);
         });

@@ -449,6 +449,34 @@ def src_za_etenders(since):
     return out
 
 
+def ppip_cost(n):
+    """Kenya PPIP publishes what it costs to bid: the bid security, the tender fee and whether the tender is reserved
+    under AGPO (youth, women, persons with disabilities). Kept in `value` (60 chars) as the desk's "cost to bid" line."""
+    parts = []
+    try:
+        sec = float(n.get("bid_security_value") or 0)
+    except (TypeError, ValueError):
+        sec = 0
+    try:
+        pct = float(n.get("bid_security_percent") or 0)
+    except (TypeError, ValueError):
+        pct = 0
+    if sec > 0:
+        parts.append(f"Security KES {sec:,.0f}")
+    elif pct > 0:
+        parts.append(f"Security {pct:g}%")
+    else:
+        parts.append("No bid security")
+    try:
+        fee = float(n.get("tender_fee") or 0)
+    except (TypeError, ValueError):
+        fee = 0
+    parts.append(f"fee KES {fee:,.0f}" if fee > 0 else "no fee")
+    if str(n.get("is_agpo") or "0") in ("1", "True", "true") or n.get("is_agpo") is True:
+        parts.append("AGPO reserved")
+    return clip(" · ".join(parts), 60)
+
+
 def src_ke_ppip(since):
     out = []
     cats = {1: "Goods", 2: "Works", 3: "Services", 4: "Consultancy"}
@@ -469,7 +497,7 @@ def src_ke_ppip(since):
             # Only public tender fields are kept. The API also returns officers' personal details; DeskOS never stores them.
             out.append(notice("ke_ppip", n.get("id"), n.get("title"), org=pe, cc="KE", kind=cats.get(n.get("procurement_category_id"), ""),
                               method=n.get("tender_ref") and f"Ref {n['tender_ref']}", deadline=n.get("close_at"), published=n.get("published_at"),
-                              url=f"https://tenders.go.ke/tenders/{n.get('id')}"))
+                              url=f"https://tenders.go.ke/tenders/{n.get('id')}", value=ppip_cost(n)))
         if not d.get("next_page_url"):
             break
     return out  # every active tender (the list is unordered); repeats are ignored by the insert
