@@ -153,7 +153,7 @@ ${d.feed ? `<section data-pane="awards" class="hide"><div class="note small">Awa
 <section data-pane="files" class="hide"><div class="card"><h3>Downloads</h3><ul>
 <li><a href="/files/DeskOS-${d.id}-workbook.xlsx">Excel workbook</a> (the same ten calculators, a signals log and an assets sheet)</li>
 <li><a href="/guides/${d.id}">Guide (web page)</a> · <a href="/guides/${d.id}.pdf">Guide (PDF)</a></li>
-${(data.pack || []).length ? `<li><b>Bid and Proposal Pack</b> (included in Pro): ${data.pack.map((f) => `<a href="/os/${esc(data.unit.unit_id)}/pack/${esc(f)}">${esc(f)}</a>`).join(" · ")}</li>` : ""}</ul></div></section>`,
+${(data.pack || []).length ? `<li><b>Tender Readiness Pack</b> (included in Pro): ${data.pack.map((f) => `<a href="/os/${esc(data.unit.unit_id)}/pack/${esc(f)}">${esc(f)}</a>`).join(" · ")}</li>` : ""}</ul></div></section>`,
   { scripts: ["/static/desk.js"], data: { ...data, sample, providers: AI_PROVIDERS, plans: PLANS,
     regions: Object.entries(REGIONS).map(([id, r]) => [id, r.label]), sources: SOURCES.map((x) => [x.id, x.short, x.covers, Boolean(x.needs_key)]) }, noindex: true, nav: sample ? undefined : false });
 }
@@ -178,8 +178,8 @@ export function guidePage(deskId, env) {
 export function termsPage(env) {
   const contact = env.SUPPORT_EMAIL ? `<a href="mailto:${esc(env.SUPPORT_EMAIL)}">${esc(env.SUPPORT_EMAIL)}</a>` : "a reply to any DeskOS email";
   return layout("Terms and privacy · DeskOS", `<section class="hero"><h1>Terms and privacy</h1></section><div class="card">
-<h3>What DeskOS is</h3><p>A web desk with calculators, a signals list and optional AI scoring using your own key. Free desks cost nothing. Pro is a monthly subscription sold through Whop. Bid Desk, the Bid / No-Bid Memo and Desk Setup are services delivered by a person within the times stated on the home page; the Tender Readiness Pack is a set of files delivered at once.</p>
-<h3>Services</h3><p>Memos and shortlists are written opinions to help you decide. They are not legal, procurement or financial advice, and the decision to bid stays yours. Each service states its promise (for example, a refund if a memo is late); we keep it.</p>
+<h3>What DeskOS is</h3><p>A web desk with calculators, a signals list and optional AI scoring using your own key. Free desks cost nothing. Pro is a monthly subscription sold through Whop. Bid Desk, Bid Check, the Bid / No-Bid Memo and Desk Setup are services delivered by a person within the times stated on the home page; the Tender Readiness Pack is a set of files delivered at once.</p>
+<h3>Services</h3><p>Memos, Bid Checks and reports are written opinions to help you decide. They are not legal, procurement or financial advice, and the decision to bid stays yours. Each service states its promise (for example, a refund if a memo is late); we keep it.</p>
 <h3>What it is not</h3><p>The calculators give estimates and are not legal, tax, customs or financial advice. Feed items come from public tender sources (listed at /sources); check the original notice before acting. AI scores come from the model you choose and can be wrong.</p>
 <h3>Payments</h3><p>Payments, renewals, cancellations and refunds go through Whop. If something is wrong, contact us first and we will sort it out.</p>
 <h3>The Monday tender email</h3><p>Sent only after you confirm by clicking the link we email you. One email a week at most, only when your country has open notices, each with a one-click way to leave.</p>

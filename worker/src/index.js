@@ -683,7 +683,7 @@ function csvCell(v) {
 }
 
 function deskServices(env) {
-  return ["bid_desk", "memo", "setup", "pack"].map((id) => ({ id, name: PRODUCTS[id].name, price: PRODUCTS[id].price, feeling: PRODUCTS[id].feeling, url: checkoutUrl(env, id) }));
+  return ["bid_desk", "bid_check", "memo", "setup", "pack"].map((id) => ({ id, name: PRODUCTS[id].name, price: PRODUCTS[id].price, feeling: PRODUCTS[id].feeling, url: checkoutUrl(env, id) }));
 }
 
 // ---------------------------------------------------------------- sample desk
@@ -912,8 +912,8 @@ async function route(request, env, ctx) {
           return html(deskPage({ unit: unitView(unit, { hint: maskKey(key), sources: await unitSources(env, unit) }), signals: await signalsOf(env, unitId), calculators: DESKS[unit.desk].calculators, whop_url: checkoutUrl(env, "pro"), services: deskServices(env), pack: unit.plan === "pro" ? packList() : [] }));
         }
         if (method === "GET" && dm[2] && dm[2].startsWith("pack/")) {
-          // The Bid and Proposal Pack is included in Pro.
-          if (unit.plan !== "pro") return html(messagePage("A Pro feature", "The Bid and Proposal Pack is included in Pro. You can also buy it on its own from the plans page.", false), 402);
+          // The Tender Readiness Pack is included in Pro.
+          if (unit.plan !== "pro") return html(messagePage("A Pro feature", "The Tender Readiness Pack is included in Pro. You can also buy it on its own from the plans page.", false), 402);
           const f = dm[2].slice(5);
           const bytes = packFile(f);
           if (!bytes) return html(messagePage("Not found", "That file is not in the pack.", false), 404);

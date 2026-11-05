@@ -109,7 +109,7 @@ test("admin award lookup returns the rejected bids with reasons for memos", asyn
   assert.equal((await call("/api/awards?cc=XX", { headers: adminHeaders(env) })).status, 400);
 });
 
-test("the Bid and Proposal Pack is included in Pro", async () => {
+test("the Tender Readiness Pack is included in Pro", async () => {
   const u = await createUnit(env, { firm_name: "Pack Co", email: "p@pc.test", desk: "tender_esg", country_code: "KE" });
   const link = (await (await call("/api/units/link", { method: "POST", headers: adminHeaders(env), body: JSON.stringify({ unit_id: u.unit_id }) })).json()).link;
   const cookie = (await call(new URL(link).pathname + new URL(link).search, { redirect: "manual" })).headers.get("Set-Cookie").split(";")[0];
@@ -121,7 +121,7 @@ test("the Bid and Proposal Pack is included in Pro", async () => {
   const r = await call(`/os/${u.unit_id}/pack/${f}`, { headers: { Cookie: cookie } });
   assert.equal(r.status, 200);
   assert.match(r.headers.get("Content-Disposition"), /attachment/);
-  assert.match(await (await call(`/os/${u.unit_id}`, { headers: { Cookie: cookie } })).text(), /Bid and Proposal Pack/);
+  assert.match(await (await call(`/os/${u.unit_id}`, { headers: { Cookie: cookie } })).text(), /Tender Readiness Pack/);
 });
 
 const awardLead = (r) => ({ lead_id: "wb:824500", name: "Aaki Consultants Kenya", email: "info@aaki.co.ke", desk: "tender_esg", country_code: "KE", category: "consulting", source: "wb_award",

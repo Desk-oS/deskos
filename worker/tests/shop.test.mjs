@@ -31,7 +31,7 @@ test("the landing page sells every product with its price and promise, and is ho
   assert.match(body, /Free for anyone, no sign-up/);
   env.WHOP_URL_MEMO = "https://whop.com/checkout/plan_memo";
   assert.match(await (await call("/")).text(), /href="https:\/\/whop\.com\/checkout\/plan_memo"/);
-  assert.deepEqual([PRODUCTS.bid_desk.usd, PRODUCTS.memo.usd, PRODUCTS.setup.usd, PRODUCTS.pack.usd, PRODUCTS.pro.usd], [190, 49, 75, 15, 49]);
+  assert.deepEqual([PRODUCTS.bid_desk.usd, PRODUCTS.bid_check.usd, PRODUCTS.memo.usd, PRODUCTS.setup.usd, PRODUCTS.pack.usd, PRODUCTS.pro.usd], [69, 39, 29, 39, 9, 19]); // owner price table 2026-11-05
 });
 
 test("product resolution: metadata first, then plan ids; unknown plans are ignored; no ids at all means Pro", () => {
@@ -181,9 +181,9 @@ test("the cheat sheets' worked examples add up", () => {
 test("Bid Desk founding offer: shown only with a live Whop checkout, and can be switched off", async () => {
   const { productCard } = await import("../src/pages.js");
   const { PRODUCTS: P } = await import("../src/catalog.js");
-  assert.ok(!productCard({}, P.bid_desk).includes("BIDDESK-FOUNDING"), "no checkout, no promo line");
+  assert.ok(!productCard({}, P.bid_desk).includes("BIDDESK49"), "no checkout, no promo line");
   const live = productCard({ WHOP_URL_BID_DESK: "https://whop.com/checkout/plan_1" }, P.bid_desk);
-  assert.match(live, /\$140 a month for your first 3 months with code BIDDESK-FOUNDING/);
-  assert.ok(!productCard({ WHOP_URL_BID_DESK: "https://whop.com/checkout/plan_1", BIDDESK_FOUNDING: "off" }, P.bid_desk).includes("BIDDESK-FOUNDING"));
+  assert.match(live, /\$49 a month for as long as you stay, with code BIDDESK49/);
+  assert.ok(!productCard({ WHOP_URL_BID_DESK: "https://whop.com/checkout/plan_1", BIDDESK_FOUNDING: "off" }, P.bid_desk).includes("BIDDESK49"));
   assert.ok(!productCard({ WHOP_URL_MEMO: "https://whop.com/checkout/plan_2" }, P.memo).includes("founding"));
 });

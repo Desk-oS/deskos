@@ -97,15 +97,19 @@ export const PLANS = {
       "A signals list you fill yourself (up to 25 kept)",
       "Score signals with your own Gemini, Groq or OpenRouter key, 10 at a time",
       "Tender desk: open tenders from all 13 sources for one region, your own country first, up to 10 new a day",
+      "Award Radar: who won public contracts in your country in the last 30 days, at what price, against how many bidders",
     ],
   },
   pro: {
     id: "pro",
     name: "DeskOS Pro",
-    price: "$49 a month",
+    price: "$19 a month",
     features: [
       "Everything in the free desk, with up to 200 signals kept",
       "Tender desk: every region you choose, the sources you choose and your keywords, up to 40 new a day",
+      "Award Radar for 18 countries and a full year: sector search, the price range of the evaluated bids, and the subcontract radar (foreign firms that just won in your country)",
+      "Cost to bid on the notice where the portal publishes it (bid security, fee), and Kenya's AGPO reserved tenders as a keyword",
+      "The Tender Readiness Pack included: compliance matrix, submission planner, key-expert CV template, technical proposal skeleton",
       "Automatic daily scoring of new signals with your own AI key",
       "A daily email when new matching notices arrive",
       "CSV export of your signals",
@@ -118,33 +122,33 @@ export const PLANS = {
 // Services are delivered by the DeskOS owner, by hand, inside the stated time. Nothing here is automatic advice.
 export const PRODUCTS = {
   pro: {
-    id: "pro", env: "PRO", kind: "plan", billing: "renewal", usd: 49, price: "$49 a month", name: "DeskOS Pro",
-    feeling: "Stop opening ten tabs every morning. The notices that match your work come to you.",
-    who: "Firms that already use the free desk and want more regions, a choice of sources, keyword filters and a daily email.",
+    id: "pro", env: "PRO", kind: "plan", billing: "renewal", usd: 19, price: "$19 a month", name: "DeskOS Pro",
+    feeling: "Stop pricing blind. See who won, at what price, before you set yours.",
+    who: "Small consulting firms and suppliers that bid on public and donor-funded work and want award prices, more regions and a daily email.",
     gets: PLANS.pro.features,
     when: "At once: your desk upgrades the moment Whop confirms payment.",
     promise: "Cancel in Whop at any time; you drop back to the free desk at the end of the month you paid for.",
   },
   bid_desk: {
-    id: "bid_desk", env: "BID_DESK", kind: "service", billing: "renewal", usd: 190, price: "$190 a month", name: "Bid Desk",
-    feeling: "Walk into Monday knowing which tenders deserve your team's weekend, and which ones to let go without regret.",
-    who: "Engineering, environmental and social, and donor advisory firms that bid on public and donor-funded work.",
+    id: "bid_desk", env: "BID_DESK", kind: "service", billing: "renewal", usd: 69, price: "$69 a month", name: "Bid Desk",
+    feeling: "A second pair of experienced eyes on every bid that matters, for less than one lost bid security.",
+    who: "Small engineering, environmental and social, and advisory firms and suppliers that bid on public and donor-funded work.",
     gets: [
-      "DeskOS Pro included for as long as Bid Desk runs",
-      "A person watches the open notices from all sources for your countries and sectors every week",
-      "A short written shortlist every Monday: what is open, why it fits or does not",
-      "Up to 4 written bid / no-bid memos a month on the tenders you choose",
-      "A setup call in the first week (the Desk Setup service, included)",
+      "DeskOS Pro included for as long as Bid Desk runs (Award Radar, the Pack, every region)",
+      "One Bid / No-Bid Memo a month on the tender you choose ($29 on its own)",
+      "One Bid Check a month: a person checks your bid pack before you submit ($39 on its own)",
+      "The subcontract radar for your countries: foreign firms that just won and will need local partners",
+      "A monthly win/loss report for your sector and countries: who won, at what prices, and why other bids fell",
     ],
-    when: "Intake form at once; first shortlist the Monday after your intake; each memo within 3 working days of your request.",
-    promise: "If the first month's shortlist is not useful to you, say so before the second payment and we refund the first month.",
+    when: "Intake form at once; your first report within 5 working days; each memo within 3 and each Bid Check within 2 working days of a complete request.",
+    promise: "If the first month is not useful to you, say so before the second payment and we refund the first month.",
     intake: "bid",
-    // Approved 2026-10-31 (Codex Part 3): Whop promo BIDDESK-FOUNDING, $50 off a month for 3 months, 5 codes, one per firm.
+    // Approved 2026-11-05: founding price $49 a month for life for the first 5 firms (Whop promo, $20 off every renewal).
     // Shown only once the Whop checkout exists; set BIDDESK_FOUNDING = "off" when the five places are taken.
-    founding: { code: "BIDDESK-FOUNDING", env: "BIDDESK_FOUNDING", text: "Founding offer for the first 5 firms: $140 a month for your first 3 months with code BIDDESK-FOUNDING at checkout, then $190." },
+    founding: { code: "BIDDESK49", env: "BIDDESK_FOUNDING", text: "Founding offer for the first 5 firms: $49 a month for as long as you stay, with code BIDDESK49 at checkout." },
   },
   memo: {
-    id: "memo", env: "MEMO", kind: "service", billing: "one_time", usd: 49, price: "$49 once", name: "Bid / No-Bid Memo",
+    id: "memo", env: "MEMO", kind: "service", billing: "one_time", usd: 29, price: "$29 once", name: "Bid / No-Bid Memo",
     feeling: "One tender, one clear answer. Decide before the deadline decides for you.",
     who: "Any firm looking at one tender and unsure whether it is worth the effort.",
     gets: [
@@ -152,13 +156,29 @@ export const PRODUCTS = {
       "What the client really asks for, in plain words",
       "Eligibility and qualification check against what you tell us about your firm",
       "How proposals will be scored, the effort it will take, the risks, and a clear bid / no-bid with reasons",
+      "What similar contracts in that country went for, and how many firms bid, from the award notices",
     ],
     when: "Within 3 working days of a complete intake form.",
     promise: "If the memo arrives late, you get your money back and keep the memo.",
     intake: "memo",
   },
+  bid_check: {
+    id: "bid_check", env: "BID_CHECK", kind: "service", billing: "one_time", usd: 39, price: "$39 once", name: "Bid Check",
+    feeling: "Find the missing signature before the evaluation committee does.",
+    who: "Any firm about to submit a bid or proposal for a public or donor-funded tender.",
+    gets: [
+      "A person reads your bid pack against the tender's own instructions and data sheet",
+      "Completeness and eligibility: every form, certificate, power of attorney and signature the tender asks for",
+      "Bid security and validity: amount, wording, issuer and dates against what the tender requires",
+      "Key-expert CVs against the funder's format and the terms of reference, and the methodology against what will be scored",
+      "A written list of what to fix, most serious first",
+    ],
+    when: "Within 2 working days of a complete intake form (send it at least 3 working days before the deadline).",
+    promise: "If the list arrives late, you get your money back and keep the list.",
+    intake: "check",
+  },
   setup: {
-    id: "setup", env: "SETUP", kind: "service", billing: "one_time", usd: 75, price: "$75 once", name: "Desk Setup",
+    id: "setup", env: "SETUP", kind: "service", billing: "one_time", usd: 39, price: "$39 once", name: "Desk Setup",
     feeling: "Forty-five minutes, and your desk works the way your firm works.",
     who: "Firms that want DeskOS running properly from day one without reading a guide.",
     gets: [
@@ -172,7 +192,7 @@ export const PRODUCTS = {
     intake: "setup",
   },
   pack: {
-    id: "pack", env: "PACK", kind: "download", billing: "one_time", usd: 15, price: "$15 once", name: "Tender Readiness Pack",
+    id: "pack", env: "PACK", kind: "download", billing: "one_time", usd: 9, price: "$9 once", name: "Tender Readiness Pack",
     feeling: "The four documents that stop the 2 a.m. scramble before a submission.",
     who: "Anyone preparing a proposal for a public or donor-funded tender.",
     gets: [

@@ -234,7 +234,10 @@ def story(item: dict) -> dict:
         st = {"keyphrase": "", "title": item.get("seo_title") or item["title"], "hook": head or fit(body, 140),
               "summary": fit(body, 280) if head else fit(body, 280), "points": [], "takeaway": TIPS[n % len(TIPS)],
               "question": QUESTIONS[n % len(QUESTIONS)], "topics": [t.lower() for t in item.get("tags") or ["tenders", "procurement"]] + ["public procurement", "government contracts", "bidding"],
-              "link_text": "Open tenders by country"}
+              "link_text": "The full, dated comparison" if "/compare" in (item.get("url") or "") else
+              "Award Radar: who won in your country, at what price" if "/awards" in (item.get("url") or "") else "Open tenders by country"}
+        if "/awards" in (item.get("url") or "") or "/compare" in (item.get("url") or ""):
+            st["topics"] += ["contract awards", "world bank", "tender intelligence", "africa"]
     st.update(id=item["id"], url=item["url"], hashtags=tags_, alt=alt, long_html=long_html(item))
     item["_story"] = st
     return st

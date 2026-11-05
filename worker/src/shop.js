@@ -136,6 +136,14 @@ export const INTAKE = {
     { k: "worry", label: "What worries you most about this one?", area: true },
     { k: "contact", label: "Where should the memo go?", hint: "email (default: the one you paid with) or WhatsApp" },
   ],
+  check: [
+    { k: "firm", label: "Firm name", req: true },
+    { k: "tender", label: "The tender: link or reference", req: true, hint: "Notice link (World Bank, UN, TED, a national portal) or reference number" },
+    { k: "deadline", label: "Submission deadline", req: true, hint: "as written in the notice" },
+    { k: "pack", label: "Link to your bid pack", req: true, hint: "a Google Drive, Dropbox or OneDrive folder link that anyone with the link can view: the tender documents and your draft bid" },
+    { k: "worry", label: "Anything you are unsure about?", area: true, hint: "for example: the bid security wording, a missing certificate, a key expert's CV" },
+    { k: "contact", label: "Where should the list go?", hint: "email (default: the one you paid with) or WhatsApp" },
+  ],
   setup: [
     { k: "firm", label: "Firm name", req: true },
     { k: "desk", label: "Which desk", req: true, hint: "tender, customs/freight/IP, or DMC/safari" },

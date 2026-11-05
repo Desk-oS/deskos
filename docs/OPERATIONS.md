@@ -79,7 +79,7 @@ Without the first three the Worker fails closed (`/health` 503, pages 503).
 
 ## Whop setup (when ready)
 
-1. Create a DeskOS Pro product in Whop ($49/month) and copy its checkout URL to `WHOP_URL_PRO`, its plan id to `WHOP_PLAN_PRO`.
+1. Create a DeskOS Pro product in Whop ($19/month; prices in worker/src/catalog.js) and copy its checkout URL to `WHOP_URL_PRO`, its plan id to `WHOP_PLAN_PRO`.
 2. Webhook URL: `https://deskos.deskos.workers.dev/hook/whop`, events: payment succeeded, membership valid/invalid, refund, dispute.
 3. Put the webhook secret in `WHOP_WEBHOOK_SECRET`.
 
