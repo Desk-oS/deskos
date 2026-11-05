@@ -17,6 +17,7 @@ import html
 import json
 import os
 import re
+import socket
 import sys
 import time
 import urllib.parse
@@ -123,7 +124,8 @@ def parse_notice(n):
             if mm:
                 cur, amt = mm.group(2), float(mm.group(3).replace(",", ""))
             bids.append({"firm_id": "wb:" + m.group(2), "firm": H.clip(name, 160), "firm_cc": fcc, "firm_country": H.clip(country, 80),
-                         "role": role, "reason": reason, "currency": cur, "amount": amt, "org": 1 if ORG.search(name) else 0})
+                         "role": role, "reason": reason, "currency": cur, "amount": amt, "org": 1 if ORG.search(name) else 0,
+                         "email": notice_email(m.group(3))})
     won = [b for b in bids if b["role"] == "won"]
     w = won[0] if won else {}
     award = {
@@ -167,10 +169,13 @@ def lead_for(award, bid):
         return None
     note = {"t": H.clip(award["title"], 160), "c": award["country"], "d": award["day"], "n": award["bidders"], "r": bid["role"],
             "m": award["method"], "u": award["url"], "k": 1 if award["method"] in CONSULTING else 0, "j": 1 if JV.search(bid["firm"]) else 0, "x": 0}
+    email = bid.get("email", "")
+    if email:  # the address the firm itself gave in its bid, printed in the notice next to its name
+        note.update(x=1, h="notice", p=award["url"])
     lead_name = H.clip(JV.split(bid["firm"])[0].strip(" ,.;"), 90)
     return {"lead_id": bid["firm_id"], "name": nice_name(lead_name), "desk": "tender_esg", "country_code": bid["firm_cc"],
             "category": "consulting" if note["k"] else "engineer", "source": "wb_award", "source_url": award["url"],
-            "note": json.dumps(note, separators=(",", ":"))}
+            "email": email, "note": json.dumps(note, separators=(",", ":"))}
 
 
 EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
@@ -181,6 +186,58 @@ NAME_NOISE = {"limited", "company", "consult", "consults", "consultants", "consu
 SKIP_DOMAINS = re.compile(r"linkedin|facebook|twitter|x\.com|instagram|youtube|wikipedia|worldbank|bizapedia|opencorporates|dnb\.com|kompass|"
                           r"zoominfo|yellow|businesslist|cybo|ungm|devex|developmentaid|tender|\.gov|gov\.|glassdoor|crunchbase|bloomberg|"
                           r"google|bing|duckduckgo|yelp|indeed|africa-business|kenyaplex|zambiayp|ugandayp|tanzaniayp", re.I)
+
+
+# Bidders' own addresses as printed in award notices. The notice text often runs fields together
+# ("...@gmail.comTel", "...@firm.itwww.firm.it", "Nairobiwinston@..."), so each address is trimmed back to a real one.
+RAW_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
+TLDS = set("com net org info biz pro edu int co io africa ke ug tz rw et zm zw mw mz za bw na ls sz bi mg so ss cd cg cm ci sn gh ng ma eg tn dz "
+           "fr it uk de be nl pt es ch at ie lu se dk no fi pl gr tr us ca au nz cn in pk ae sa qa il jp kr br ru".split())
+FREE_MAIL = ("gmail.com", "yahoo.com", "yahoo.fr", "yahoo.co.uk", "hotmail.com", "hotmail.fr", "outlook.com", "outlook.fr", "live.com",
+             "icloud.com", "ymail.com", "aol.com")
+OFFICIAL = re.compile(r"worldbank|ifc\.org|\.go\.|\.gov|\.gouv|^gov\.|un\.org|undp|unops|unicef", re.I)
+GLUED_PREFIX = re.compile(r"^(?:E-?mail|Mail|Email:|Nairobi|Mombasa|Kisumu|Nakuru|Eldoret|Kampala|Entebbe|Kigali|Dar|Salaam|Dodoma|Arusha|Mwanza|"
+                          r"Lusaka|Ndola|Kitwe|Lilongwe|Blantyre|Mzuzu|Maputo|Beira|Maseru|Addis|Ababa|Bujumbura|Antananarivo|Harare|Bulawayo|"
+                          r"Gaborone|Windhoek|Mbabane|Juba|Mogadishu|Hargeisa|Kenya|Uganda|Tanzania|Rwanda|Zambia|Malawi|Mozambique|Lesotho|"
+                          r"Burundi|Ethiopia|Madagascar|Botswana|Namibia|Eswatini|Somalia|Zimbabwe)(?=[a-z])")
+
+
+def tidy_email(raw):
+    """One address as printed -> a clean address, or ''."""
+    e = GLUED_PREFIX.sub("", raw.strip(".-"))
+    e = re.sub(r"^[+\d\s\-()]{6,}", "", e).lower()  # a phone number run into the address
+    e = re.split(r"www\.|https?:", e)[0].strip(".-")
+    local, _, dom = e.partition("@")
+    if not local or not dom:
+        return ""
+    for f in FREE_MAIL:
+        if dom.startswith(f):
+            dom = f
+            break
+    else:
+        labels = [x for x in dom.split(".") if x]
+        if len(labels) < 2:
+            return ""
+        last = labels[-1]
+        if last not in TLDS:  # "commap" -> "com", "kegeodevkenya" -> "ke"
+            cut = next((last[:k] for k in range(min(len(last), 6), 1, -1) if last[:k] in TLDS), "")
+            if not cut:
+                return ""
+            labels[-1] = cut
+        dom = ".".join(labels)
+    e = f"{local}@{dom}"
+    if not EMAIL.fullmatch(e) or OFFICIAL.search(dom) or len(e) > 80:
+        return ""
+    return e
+
+
+def notice_email(block):
+    """The first usable address in one firm's own block of a notice (its address lines), or ''."""
+    for raw in RAW_EMAIL.findall(block or ""):
+        e = tidy_email(raw)
+        if e:
+            return e
+    return ""
 
 
 def name_tokens(name):
@@ -213,6 +270,12 @@ def own_emails(text, domain):
     return own or free
 
 
+def visible_text(page):
+    """What a reader sees: no scripts, styles or drop-down lists (a contact form's country list names every country)."""
+    t = re.sub(r"(?is)<(script|style|select|noscript|svg)\b.*?</\1>", " ", page or "")
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", t)))
+
+
 def verify_site(name, cc, site, getter):
     """Fetch the homepage and up to two contact/about pages; return (email, page) or ('', '')."""
     dom = domain_of(site)
@@ -223,7 +286,7 @@ def verify_site(name, cc, site, getter):
         home = getter(root)
     except Exception:
         return "", ""
-    country_ok = dom.endswith(CCTLD.get(cc, "#")) or COUNTRIES.get(cc, "#").lower() in home.lower()
+    country_ok = dom.endswith(CCTLD.get(cc, "#")) or COUNTRIES.get(cc, "#").lower() in visible_text(home).lower()
     if not country_ok:
         return "", ""
     pages = [(root, home)]
@@ -301,7 +364,59 @@ def osm_lookup(name, cc, poster=None):
     return "", "", ""
 
 
-def find_contact(name, cc, getter=http_text, poster=None, searcher=None):
+LEGAL_WORDS = {"ltd", "limited", "plc", "co", "company", "the", "and", "sarl", "lda", "sa", "pty", "llc", "inc", "s", "a", "k", "t", "u", "z"}
+SLD = {"KE": ["co.ke"], "UG": ["co.ug"], "TZ": ["co.tz"], "RW": ["rw", "co.rw"], "ET": ["com.et"], "ZM": ["co.zm"], "ZW": ["co.zw"],
+       "MW": ["mw", "co.mw"], "MZ": ["co.mz"], "ZA": ["co.za"], "BW": ["co.bw"], "NA": ["com.na"], "LS": ["co.ls"], "SZ": ["co.sz"],
+       "BI": ["bi"], "MG": ["mg"], "SO": ["so"], "SS": ["ss"]}
+
+
+def name_words(name):
+    return [w for w in re.findall(r"[a-z0-9]+", JV.split(name)[0].lower()) if w not in LEGAL_WORDS]
+
+
+def guess_domains(name, cc):
+    """The firm's name as a web address: national domain first, then .com. Single short words are too ambiguous to try."""
+    w = name_words(name)
+    if not w or (len(w) == 1 and len(w[0]) < 7):
+        return []
+    slugs = []
+    for s in ("".join(w), "".join(w[:2]), "-".join(w[:2])):
+        if 5 <= len(s) <= 30 and s not in slugs:
+            slugs.append(s)
+    return [f"{s}.{t}" for s in slugs for t in SLD.get(cc, []) + ["com"]][:6]
+
+
+def guess_site(name, cc, getter=http_text, resolve=None):
+    """Try the guessed addresses. A site counts only if its homepage prints the firm's name (first words, in order)
+    and its country (or is on the national domain); then the email must be printed on its own pages."""
+    resolve = resolve or (lambda d: socket.getaddrinfo(d, 443))
+    w = name_words(name)
+    phrase = " ".join(w[:3])
+    cache = {}
+
+    def get(u):
+        if u not in cache:
+            cache[u] = getter(u)
+        return cache[u]
+    for d in guess_domains(name, cc):
+        try:
+            resolve(d)
+        except Exception:
+            continue
+        try:
+            home = get(f"https://{d}/")
+        except Exception:
+            continue
+        flat = re.sub(r"[^a-z0-9]+", " ", visible_text(home).lower())
+        if f" {phrase} " not in f" {flat} ":
+            continue
+        em, page = verify_site(name, cc, f"https://{d}/", get)
+        if em:
+            return em, f"https://{d}", page
+    return "", "", ""
+
+
+def find_contact(name, cc, getter=http_text, poster=None, searcher=None, guesser=None):
     em, web, src = osm_lookup(name, cc, poster)
     if em:
         return {"email": em, "website": web, "how": "osm", "page": src}
@@ -309,6 +424,12 @@ def find_contact(name, cc, getter=http_text, poster=None, searcher=None):
         em, page = verify_site(name, cc, web, getter)
         if em:
             return {"email": em, "website": web, "how": "osm-site", "page": page}
+    try:
+        em, site, page = (guesser or guess_site)(name, cc, getter)
+    except Exception:
+        em = ""
+    if em:
+        return {"email": em, "website": site, "how": "guess", "page": page}
     for u in (searcher or search_urls)(f'"{name}" {COUNTRIES.get(cc, "")}')[:4]:
         if not u.startswith("http") or SKIP_DOMAINS.search(domain_of(u)):
             continue
@@ -344,15 +465,32 @@ def write(db, parsed, added):
         for b in bs:
             row = lead_for(a, b)
             if row:
+                old = leads.get(row["lead_id"])
+                if old and old["email"] and not row["email"]:  # keep an address an older notice printed
+                    note = json.loads(row["note"])
+                    note.update({k: v for k, v in json.loads(old["note"]).items() if k in ("x", "h", "p")})
+                    row.update(email=old["email"], note=json.dumps(note, separators=(",", ":")))
                 leads[row["lead_id"]] = row
-    cols = ["lead_id", "name", "desk", "country_code", "category", "source", "source_url", "note"]
+    cols = ["lead_id", "name", "desk", "country_code", "category", "source", "source_url", "email", "note"]
     rows = list(leads.values())
+    newer = "COALESCE(json_extract(leads.note, '$.d'), '') < json_extract(excluded.note, '$.d')"
+    fill = "(leads.email = '' AND excluded.email != '')"
     for i in range(0, len(rows), 40):
-        vals = ",".join("(" + ",".join(lit(r[c]) for c in cols) + ",'no_email'," + lit(added) + "," + lit(added) + ")" for r in rows[i:i + 40])
+        vals = ",".join("(" + ",".join(lit(r[c]) for c in cols) + "," + lit("new" if r["email"] else "no_email") + "," + lit(added) + "," + lit(added) + ")"
+                        for r in rows[i:i + 40])
+        # A newer bid refreshes the story the email tells; an address from a notice fills an empty one (and only then
+        # moves the lead from no_email to new). Contacted, skipped or stopped leads keep their status.
         db.q(f"INSERT INTO leads ({', '.join(cols)}, status, created_at, updated_at) VALUES {vals} "
-             "ON CONFLICT(lead_id) DO UPDATE SET note = json_set(excluded.note, '$.x', COALESCE(json_extract(leads.note, '$.x'), 0)), "
-             "source_url = excluded.source_url, updated_at = excluded.updated_at "
-             "WHERE leads.source = 'wb_award' AND json_valid(leads.note) AND COALESCE(json_extract(leads.note, '$.d'), '') < json_extract(excluded.note, '$.d');")
+             f"ON CONFLICT(lead_id) DO UPDATE SET "
+             f"note = CASE WHEN {newer} THEN json_set(excluded.note, '$.x', MAX(COALESCE(json_extract(leads.note, '$.x'), 0), COALESCE(json_extract(excluded.note, '$.x'), 0)), "
+             f"'$.h', COALESCE(NULLIF(json_extract(leads.note, '$.h'), ''), json_extract(excluded.note, '$.h'), ''), "
+             f"'$.p', COALESCE(NULLIF(json_extract(leads.note, '$.p'), ''), json_extract(excluded.note, '$.p'), '')) "
+             f"WHEN {fill} THEN json_set(leads.note, '$.x', 1, '$.h', 'notice', '$.p', excluded.source_url) ELSE leads.note END, "
+             f"source_url = CASE WHEN {newer} THEN excluded.source_url ELSE leads.source_url END, "
+             f"email = CASE WHEN {fill} THEN excluded.email ELSE leads.email END, "
+             f"status = CASE WHEN {fill} AND leads.status = 'no_email' THEN 'new' ELSE leads.status END, "
+             f"updated_at = excluded.updated_at "
+             f"WHERE leads.source = 'wb_award' AND json_valid(leads.note) AND ({newer} OR {fill});")
     return n, len(bids), len(rows)
 
 

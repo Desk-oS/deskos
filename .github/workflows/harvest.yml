@@ -57,14 +57,14 @@ jobs:
           ONLY: ${{ inputs.only }}
         run: python3 harvest/harvest.py $BACKFILL ${ONLY:+--only "$ONLY"}
       - name: Awards and leads
-        # World Bank award notices -> Award Radar, plus up to 15 published-contact lookups (about 1 min)
+        # World Bank award notices -> Award Radar and leads (bidders' own addresses from the notices), plus up to 25 contact lookups (150 s cap)
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && !inputs.skip_harvest }}
         continue-on-error: true
         timeout-minutes: 4
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: python3 harvest/awards.py --since-days 4 --lookups 15
+        run: python3 harvest/awards.py --since-days 4 --lookups 25
       - name: Press
         # runs even if a source failed: the post uses whatever the table holds
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && inputs.press != 'off' }}

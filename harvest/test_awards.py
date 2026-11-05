@@ -91,9 +91,9 @@ class AwardTests(unittest.TestCase):
 
     def test_find_contact_prefers_osm_and_never_guesses(self):
         poster = lambda q: [{"osm_type": "node", "osm_id": 5, "name": "Aaki Consultants Kenya", "extratags": {"email": "office@aaki.co.ke"}}, {"name": "Other Firm", "extratags": {"email": "x@y.co.ke"}}]
-        c = A.find_contact("Aaki Consultants Kenya", "KE", getter=lambda u: "", poster=poster, searcher=lambda q: [])
+        c = A.find_contact("Aaki Consultants Kenya", "KE", getter=lambda u: "", poster=poster, searcher=lambda q: [], guesser=lambda *a: ("", "", ""))
         self.assertEqual((c["email"], c["how"]), ("office@aaki.co.ke", "osm"))
-        none = A.find_contact("Aaki Consultants Kenya", "KE", getter=lambda u: "", poster=lambda q: [{"name": "Aaki Consultants Kenya Branch", "extratags": {"email": "wrong@other.co.ke"}}], searcher=lambda q: ["https://www.linkedin.com/company/aaki"])
+        none = A.find_contact("Aaki Consultants Kenya", "KE", getter=lambda u: "", poster=lambda q: [{"name": "Aaki Consultants Kenya Branch", "extratags": {"email": "wrong@other.co.ke"}}], searcher=lambda q: ["https://www.linkedin.com/company/aaki"], guesser=lambda *a: ("", "", ""))
         self.assertEqual(none["email"], "")
 
     def test_write_and_discover_sql(self):
@@ -108,6 +108,53 @@ class AwardTests(unittest.TestCase):
         upd = [p for s, p in db.sql if s.startswith("UPDATE leads")][0]
         self.assertEqual(upd[0], "info@aaki.co.ke")
         self.assertEqual(upd[3], "new")
+
+    def test_tidy_email_cuts_run_together_fields(self):
+        cases = {"a.privitera@almaviva.itwww.almaviva.it": "a.privitera@almaviva.it", "Nairobiwinston.infokenya@yahoo.com": "winston.infokenya@yahoo.com",
+                 "office@geodev.co.kegeodevkenya": "office@geodev.co.ke", "x@gmail.commap": "x@gmail.com", "0712151779info@firm.co.ke": "info@firm.co.ke",
+                 "jane@firm.co.ugTel": "jane@firm.co.ug", "procurement@kenha.go.ke": "", "pe@worldbank.org": "", "nonsense@": ""}
+        for raw, want in cases.items():
+            self.assertEqual(A.tidy_email(raw), want, raw)
+
+    def test_notice_email_belongs_to_its_own_firm(self):
+        n = dict(NOTICE, notice_text="Awarded Firm(s): GEODEV (K) LTD (858795) P. 0. Box 14066-00100 Nairobi KenyaTel: 0712151779Email: office@geodev.co.kegeodevkenya@yahoo.com Country: Kenya "
+                 "Beneficial Ownership Details Signed Contract Price KES 100.00 Rejected Firm(s): AAKI CONSULTANTS KENYA (824500) P.O Box 1 Nairobi Country: Kenya Final Evaluation Price "
+                 "Reason for Rejection Non Responsive Price: Procuring entity: procurement@kenha.go.ke")
+        a, bids = A.parse_notice(n)
+        by = {b["firm"]: b["email"] for b in bids}
+        self.assertEqual(by["GEODEV (K) LTD"], "office@geodev.co.ke")
+        self.assertEqual(by["AAKI CONSULTANTS KENYA"], "")  # the entity's address after it is not the firm's
+        leads = {l["name"]: l for l in (A.lead_for(a, b) for b in bids) if l}
+        g = leads["Geodev (K) Ltd"]
+        self.assertEqual(g["email"], "office@geodev.co.ke")
+        self.assertEqual({k: json.loads(g["note"])[k] for k in ("h", "x")}, {"h": "notice", "x": 1})
+
+    def test_write_marks_notice_emails_new_and_fills_only_empty(self):
+        db = FakeDB()
+        n = dict(NOTICE, notice_text=NOTICE["notice_text"].replace("(345909) Plot", "(345909) info@damaservices.co.ke Plot"))
+        A.write(db, [A.parse_notice(n)], "2026-11-05T05:00:00Z")
+        ins = [s for s, _ in db.sql if s.startswith("INSERT INTO leads")][0]
+        self.assertIn("'info@damaservices.co.ke','{", ins.replace(", ", ","))
+        self.assertIn("'new'", ins)
+        self.assertIn("'no_email'", ins)
+        self.assertIn("leads.status = 'no_email' THEN 'new' ELSE leads.status", ins)  # contacted/stopped leads keep their status
+        self.assertIn("leads.email = '' AND excluded.email != ''", ins)
+
+    def test_guess_site_needs_name_on_page_and_country(self):
+        pages = {"https://datateam.co.ug/": "<title>Data Team Uganda Ltd</title> Kampala <a href=\"/contact\">x</a>", "https://datateam.co.ug/contact": "info@datateam.co.ug"}
+        def get(u):
+            if u not in pages:
+                raise OSError("no")
+            return pages[u]
+        self.assertEqual(A.guess_site("DATA TEAM UGANDA LIMITED", "UG", get, resolve=lambda d: True)[0], "info@datateam.co.ug")
+        brand = {"https://scotiagroup.com/": "Scotiabank, Toronto. contact@scotiagroup.com", "https://scotia.com/": "Scotia group of banks, Canada. info@scotia.com"}
+        self.assertEqual(A.guess_site("SCOTIA GROUP LIMITED", "ZM", lambda u: brand[u] if u in brand else (_ for _ in ()).throw(OSError()), resolve=lambda d: True)[0], "")
+        form = {"https://infinityconcepts.com/": "<title>Infinity Concepts | Marketing Agency</title> <select><option>Uganda</option></select> info@infinityconcepts.com"}
+        self.assertEqual(A.guess_site("INFINITY CONCEPTS LTD", "UG", lambda u: form[u] if u in form else (_ for _ in ()).throw(OSError()), resolve=lambda d: True)[0], "")
+        self.assertEqual(A.guess_domains("TENA COMPANY", "ET"), [])  # one short word: too ambiguous
+        self.assertEqual(A.guess_domains("DATA TEAM UGANDA LIMITED", "UG")[:2], ["datateamuganda.co.ug", "datateamuganda.com"])
+        dead = A.guess_site("DATA TEAM UGANDA LIMITED", "UG", get, resolve=lambda d: (_ for _ in ()).throw(OSError()))
+        self.assertEqual(dead, ("", "", ""))
 
 
 if __name__ == "__main__":
