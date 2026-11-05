@@ -134,7 +134,7 @@ test("award first touch names the tender, country, date and bidders; never a rej
     assert.match(t.subject, /Aaki Consultants Kenya: the Design & Supervise/);
     assert.match(t.body, /"Design & Supervise the Implementation of 5 Huduma Centres in Borderland Areas" in Kenya, published on 28 October 2026/);
     assert.match(t.body, /one of 7 firms that bid/);
-    assert.match(t.body, /3,927 local firms/);
+    assert.match(t.body, /4,839 local firms/);
     assert.match(t.body, /44% fell on paperwork/);
     assert.doesNotMatch(t.body, /reject|non.?responsive|disqualif|scored low|failed/i);
     assert.doesNotMatch(t.body, /https?:|www\./);
