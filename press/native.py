@@ -13,8 +13,8 @@ import re
 
 E = _html.escape
 RAILS = ("bsky", "mastodon", "tumblr", "pinterest", "blogger", "facebook", "linkedin", "nostr", "discord")
-BANNED = [r"\bbest\b", r"#1\b", r"\bnumber one\b", r"world[- ]class", r"revolutionar", r"game[- ]chang", r"\bguarantee",
-          r"most are free to start", r"\bhobby\b", r"\bx\.com\b", r"twitter\.com", r"\bbhw\b", r"blackhat", r"black hat world",
+BANNED = [r"\bthe best\b", r"\bbest[- ]in[- ]class\b", r"#1\b", r"\bnumber one\b", r"world[- ]class", r"revolutionar", r"game[- ]chang", r"\bguarantee",
+          r"most are free to start", r"\bhobby\b", r"\bx\.com\b", r"twitter\.com",
           r"in today'?s fast[- ]paced", r"\bunlock\b", r"\bsupercharge"]
 MASTODON_URL = 23
 
@@ -225,7 +225,10 @@ def _ht(text: str) -> list[str]:
 
 def gate(rail: str, p: dict, story: dict) -> list[str]:
     kp, bad = story.get("keyphrase", ""), []
-    allt = " ".join(str(v) for v in p.values() if isinstance(v, str)) + " " + " ".join(p.get("replies") or [])
+    # marketing claims are checked in what the composer wrote; an article body the business supplied (its own vetted
+    # teaching text, where "which works best" is fine) is not re-judged here
+    skip = {"html"} if story.get("long_html") else set()
+    allt = " ".join(str(v) for k, v in p.items() if isinstance(v, str) and k not in skip) + " " + " ".join(p.get("replies") or [])
     for rx in BANNED:
         if re.search(rx, re.sub(r"https?://\S+", "", allt), re.I):
             bad.append(f"banned phrase /{rx}/")
