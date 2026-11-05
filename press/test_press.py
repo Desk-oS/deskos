@@ -80,20 +80,33 @@ class Compose(unittest.TestCase):
         seen = {p.spotlight(FakeD1(), (dt.date(2026, 11, 1) + dt.timedelta(days=i)).isoformat())["url"][-2:] for i in range(4)}
         self.assertEqual(seen, {"ke", "za"})  # FR (3 notices) never comes up
 
-    def test_rail_texts_fit_each_platform(self):
-        it = {"id": "x", "headline": "H" * 50, "body": "word " * 300, "url": "https://deskos.deskos.workers.dev/tenders/ke", "title": "t", "tags": ["tenders", "Kenya"],
-              "hashtags": ["Tenders", "KenyaTenders", "Procurement", "PublicProcurement", "Kenya", "Consulting"]}
-        t = p.item_texts(it)
-        self.assertLessEqual(len(t["bsky"]), 300)
-        self.assertTrue(t["bsky"].endswith(it["url"]))
-        self.assertIn("#Tenders #KenyaTenders", t["bsky"])
-        self.assertLessEqual(len(t["mastodon"]), 500)
-        self.assertIn("#Tenders #KenyaTenders #Procurement #PublicProcurement #Kenya", t["mastodon"])
-        self.assertNotIn("#Consulting", t["mastodon"])
-        self.assertTrue(t["facebook"].endswith("#Tenders #KenyaTenders #Procurement"))
-        self.assertLessEqual(len(t["pinterest"]), 500)
-        self.assertTrue(t["pinterest"].endswith("#PublicProcurement"))
-        self.assertLessEqual(len(t["discord"]), 2000)
+    def test_v3_each_platform_gets_its_own_native_post_that_passes_the_findability_gate(self):
+        it = p.spotlight(FakeD1(), TODAY)
+        t, st = p.item_texts(it), p.story(it)
+        for rail in p.LIVE_RAILS:
+            self.assertEqual(p.native.gate(rail, t[rail], st), [], rail)
+        c = it["facts"]["country"]
+        first = it["facts"]["soonest"][0]["title"][:40]
+        self.assertIn(first, t["bsky"]["replies"][0])           # the value is in the thread: real notices
+        self.assertIn(it["url"], t["bsky"]["replies"][-1])
+        self.assertNotIn(it["url"], t["bsky"]["text"])           # the link card carries the link
+        self.assertIn(first, t["mastodon"]["text"])
+        self.assertTrue(t["pinterest"]["title"].startswith(f"Open tenders in {c}"))
+        self.assertNotIn("#", t["pinterest"]["description"])     # Pinterest search ignores hashtags
+        self.assertEqual(t["tumblr"]["tags"][:2], ["tenders", f"{c.lower()} tenders"])
+        self.assertEqual(t["tumblr"]["slug"], p.native.slug(f"open tenders in {c}"))
+        self.assertNotEqual(t["tumblr"]["html"], t["blogger"]["html"])  # no duplicate article for search engines
+        self.assertIn("?", t["facebook"]["text"])
+        self.assertTrue(t["linkedin"]["text"].startswith(p.LI_HOOKS[p._day_n(it) % len(p.LI_HOOKS)]))
+        self.assertGreaterEqual(len(t["bsky"]["alt"]), 30)
+
+    def test_v3_gate_holds_a_weak_post_and_counts_it(self):
+        db = FakeD1()
+        with mock.patch.object(p.native, "gate", lambda rail, post, st: ["keyphrase missing"] if rail == "mastodon" else []):
+            rc, out = run(db, ["--live", "--force", "--only", "mastodon,bsky"])
+        self.assertEqual(rc, 1)
+        self.assertRegex(out, r"mastodon\s+held\s+findability gate: keyphrase missing")
+        self.assertRegex(out, r"bsky\s+ok")
 
     def test_spotlight_carries_real_facts_seo_title_and_hashtags(self):
         it = p.spotlight(FakeD1(), TODAY)
@@ -123,10 +136,45 @@ class Compose(unittest.TestCase):
     def test_bluesky_never_cuts_mid_sentence_when_whole_sentences_fit(self):
         it = {"id": "x", "headline": "A headline of sixty characters, more or less, for the test", "url": "https://deskos.deskos.workers.dev/tenders", "title": "t",
               "body": "DeskOS now reads 13 public tender sources once a day: the World Bank, UN agencies, the EBRD, the EU's TED and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia. Over 7,600 open notices today."}
-        t = p.item_texts(it)["bsky"]
+        t = p.item_texts(it)["bsky"]["text"]
         self.assertIn("New Zealand and Colombia.", t)
         self.assertNotIn("…", t)
         self.assertLessEqual(len(t), 300)
+
+    def test_bluesky_posts_the_card_with_hidden_tags_then_chains_the_replies(self):
+        recs = []
+
+        def fake_http(method, url, data=None, headers=None, raw=None, **kw):
+            if url.endswith("createSession"):
+                return 200, {"accessJwt": "j", "did": "did:plc:x", "handle": "deskos.bsky.social"}
+            if url.endswith("uploadBlob"):
+                return 200, {"blob": {"ref": "b"}}
+            recs.append(data["record"])
+            return 200, {"uri": f"at://did:plc:x/app.bsky.feed.post/r{len(recs)}", "cid": f"c{len(recs)}"}
+        it = p.spotlight(FakeD1(), TODAY)
+        with mock.patch.object(p, "http", fake_http), mock.patch.object(p, "media", lambda i, sh: {"png": b"x", "url": "u", "alt": "a" * 40, "w": 1, "h": 1}), \
+                mock.patch.dict(os.environ, {"DESKOS_BSKY_ID": "deskos.bsky.social", "DESKOS_BSKY_PASS": "pw"}):
+            url = p.pub_bsky(it, p.item_texts(it)["bsky"])
+        self.assertTrue(url.endswith("/post/r1"))
+        self.assertEqual(recs[0]["embed"]["external"]["uri"], it["url"])
+        self.assertTrue(recs[0]["tags"] and len(recs[0]["tags"]) <= 8)
+        self.assertEqual(recs[1]["reply"]["root"], {"uri": "at://did:plc:x/app.bsky.feed.post/r1", "cid": "c1"})
+        self.assertEqual(recs[2]["reply"]["parent"]["cid"], "c2")
+        link = [f for f in recs[2]["facets"] if f["features"][0]["$type"].endswith("#link")][0]
+        self.assertEqual(recs[2]["text"].encode()[link["index"]["byteStart"]:link["index"]["byteEnd"]].decode(), it["url"])
+
+    def test_linkedin_waits_until_a_channel_is_connected_in_buffer(self):
+        def fake_http(method, url, data=None, headers=None, **kw):
+            q = data["query"]
+            if "organizations" in q:
+                return 200, {"data": {"account": {"organizations": [{"id": "o1"}]}}}
+            return 200, {"data": {"channels": [{"id": "fb1", "service": "facebook", "name": "DeskoS", "isDisconnected": False}]}}
+        it = {"id": "x", "headline": "H", "body": "B.", "url": f"{p.SITE}/tenders", "title": "T"}
+        p._BUF.clear()
+        with mock.patch.object(p, "http", fake_http), mock.patch.dict(os.environ, {"DESKOS_BUFFER_KEY": "k"}):
+            with self.assertRaises(p.WaitingError):
+                p.pub_linkedin(it, "text")
+        p._BUF.clear()
 
     def test_bluesky_link_facet_uses_utf8_byte_offsets(self):
         text = "Côte d'Ivoire – tenders\nhttps://x.example/ci"
@@ -313,7 +361,7 @@ class NewRails(unittest.TestCase):
         self.assertEqual(oauth1.signature("POST", "https://api.twitter.com/1.1/statuses/update.json", prm,
                                           "kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw", "LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE"), "hCtSmYh+iHYCEqBWrE7C7hYmtUk=")
 
-    def test_tumblr_posts_a_signed_photo_post_to_the_desk_os_blog(self):
+    def test_tumblr_posts_a_signed_titled_text_post_with_tags_and_slug(self):
         got = {}
 
         def fake_http(method, url, form=None, headers=None, **kw):
@@ -324,10 +372,12 @@ class NewRails(unittest.TestCase):
         with mock.patch.object(p, "http", fake_http), mock.patch.dict(os.environ, env):
             self.assertEqual(p.pub_tumblr(it, ""), "https://desk-os.tumblr.com/post/7")
         self.assertEqual(got["url"], "https://api.tumblr.com/v2/blog/desk-os.tumblr.com/post")
-        self.assertEqual(got["form"]["type"], "photo")
-        self.assertEqual(got["form"]["link"], f"{p.SITE}/tenders")
-        self.assertTrue(got["form"]["source"].startswith(f"{p.SITE}/"))
+        self.assertEqual((got["form"]["type"], got["form"]["title"]), ("text", "T"))
+        self.assertIn(f'href="{p.SITE}/tenders"', got["form"]["body"])
+        self.assertIn(f'<img src="{p.SITE}/', got["form"]["body"])      # the card, with alt text
+        self.assertIn('alt="', got["form"]["body"])
         self.assertTrue(got["form"]["tags"].startswith("tenders,procurement"))
+        self.assertEqual(got["form"]["slug"], "t")
         for k in ("oauth_consumer_key=\"ck\"", "oauth_token=\"tk\"", "oauth_signature=", "HMAC-SHA1"):
             self.assertIn(k, got["auth"])
 

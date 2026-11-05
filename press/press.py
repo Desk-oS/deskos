@@ -19,6 +19,10 @@ Rails (each switches itself on when its secret exists and stays silent until the
   blogger    DESKOS_BLOGGER_EMAIL (the blog's post-by-email address; it is the secret): the press queues an HTML post in
              the D1 outbox and the Worker's Gmail lane mails it within 20 minutes. Subject = title, body = post. Our own blog.
   tumblr     DESKOS_TUMBLR_CONSUMER_KEY/_SECRET + DESKOS_TUMBLR_TOKEN/_TOKEN_SECRET (OAuth 1.0a; press/oauth1.py)
+  linkedin   DESKOS_BUFFER_KEY and a LinkedIn channel connected in Buffer (waits, never fails, until then)
+
+Press v3 (playbook/PRESS-V3.md): the day's material becomes one story (story()); native.py writes each platform's post
+in that platform's own shape and the findability gate (native.gate) holds any post that would not be found or read.
 
 Cadence and parking come from the console (D1 `rails`: per_week, parked). A rail never gets the same item twice.
 State lives in D1 settings: press_ledger (per rail: last post, recent item ids) and press_last (the last run,
@@ -49,6 +53,9 @@ import harvest as hv  # noqa: E402  (D1 client, sources, countries)
 import oauth1  # noqa: E402
 import html as _html  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import native  # noqa: E402  press v3: one story, written natively per platform (playbook/PRESS-V3.md)
+
 SITE = os.getenv("DESKOS_SITE_URL", "https://deskos.deskos.workers.dev").rstrip("/")
 UA = "DeskOS-press/1.0 (+https://deskos.deskos.workers.dev)"
 NOSTR_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://nostr.mom", "wss://relay.snort.social"]
@@ -56,7 +63,7 @@ SHORT = {s["id"]: s["short"] for s in hv.SOURCES}
 CNAME = {c["cc"]: c["name"] for c in hv.COUNTRIES} if isinstance(hv.COUNTRIES, list) else {k: (v.get("name") if isinstance(v, dict) else v) for k, v in hv.COUNTRIES.items()}
 
 # Rails DeskOS can publish to by API, and why the others wait (shown in the console).
-LIVE_RAILS = ["bsky", "mastodon", "nostr", "discord", "facebook", "pinterest", "blogger", "tumblr"]
+LIVE_RAILS = ["bsky", "mastodon", "nostr", "discord", "facebook", "pinterest", "blogger", "tumblr", "linkedin"]
 WAITING = {
     "devto": "needs a DEV API key (Settings, Extensions, DEV Community API Keys)",
     "reddit": "Reddit needs an approved API app; promotional posts would also break most subreddits' rules",
@@ -64,7 +71,6 @@ WAITING = {
     "quora": "Quora has no posting API",
     "itch": "itch.io's API is read-only (no devlog posting)",
     "x": "off by owner rule (no X rail)",
-    "linkedin": "not connected in Buffer yet",
     "instagram": "not connected in Buffer yet (needs an image per post)",
     "threads": "not connected in Buffer yet",
     "youtube": "video only; not connected",
@@ -73,8 +79,8 @@ WAITING = {
 }
 LABELS = {"bsky": "Bluesky", "mastodon": "Mastodon", "nostr": "Nostr", "discord": "Discord (DeskOS server)", "facebook": "Facebook page",
           "pinterest": "Pinterest", "tumblr": "Tumblr", "devto": "DEV Community", "reddit": "Reddit", "medium": "Medium", "quora": "Quora",
-          "itch": "itch.io", "blogger": "Blogger (desk-os.blogspot.com)"}
-DEFAULT_PER_WEEK = {"bsky": 7, "mastodon": 7, "nostr": 7, "discord": 7, "facebook": 5, "pinterest": 3, "blogger": 3, "tumblr": 5}
+          "itch": "itch.io", "blogger": "Blogger (desk-os.blogspot.com)", "linkedin": "LinkedIn (via Buffer)"}
+DEFAULT_PER_WEEK = {"bsky": 7, "mastodon": 7, "nostr": 7, "discord": 7, "facebook": 5, "pinterest": 3, "blogger": 3, "tumblr": 5, "linkedin": 3}
 PINBOARD = "1121959394610546924"  # deskos0871 / "Tender Intelligence" (Buffer's channel metadata lists no boards, so it is pinned here)
 TUMBLR_BLOG = "desk-os"
 OPENERS = [
@@ -156,28 +162,91 @@ def hashtags(item: dict, n: int) -> str:
     return " ".join("#" + t for t in item.get("hashtags", [])[:n])
 
 
+HOOKS7 = [
+    "{n7} public tenders in {country} close within 7 days. The one you never saw is the one somebody else wins.",
+    "{n7} tenders in {country} stop taking bids this week. Here are the first three.",
+    "This week {n7} public contracts in {country} close. Still time for a good proposal, if you start today.",
+]
+HOOKS0 = [
+    "Find the tender while there is still time to write a good proposal.",
+    "Ten procurement portals, or one calm page. Here is {country} today.",
+]
+LI_HOOKS = [
+    "A proposal written in three weeks usually beats one written in three days. Seeing the notice early is half the work.",
+    "Deadlines are rarely the hard part of public procurement. Seeing the notice in time is.",
+    "The tender you never saw is the one somebody else won.",
+]
+TIPS = [
+    "Register on the buyer's portal today: new suppliers can wait days for approval.",
+    "Read the eligibility rules before the scope. Many notices are limited to locally registered firms.",
+    "Put the clarification deadline in your calendar, not just the closing date. Answers go to every bidder.",
+    "Check the time zone on the closing date. Portals close to the minute.",
+    "Keep a ready folder of the documents every bid asks for: registration, tax clearance, CVs, references.",
+    "Before you write, list the evaluation criteria and their weights. Write to those, in that order.",
+    "Ask one sharp clarification question. Buyers notice bidders who have read the documents.",
+    "Price last. Settle the method, the team and the plan first, then cost them.",
+]
+QUESTIONS = ["Which sector are you bidding in this month?", "What slows your team down most: finding tenders or writing the bid?",
+             "Do you bid alone or with partners on bigger tenders?"]
+
+
+def _day_n(item: dict) -> int:
+    try:
+        return (dt.date.fromisoformat((item.get("day") or "2026-01-01")[:10]) - dt.date(2026, 1, 1)).days
+    except ValueError:
+        return 0
+
+
+def story(item: dict) -> dict:
+    """The day's material as a press v3 story: real counts and notices, no invented claims."""
+    if "_story" in item:
+        return item["_story"]
+    n = _day_n(item)
+    f = item.get("facts")
+    tags_ = item.get("hashtags") or ["Tenders", "Procurement", "PublicProcurement", "GovernmentContracts", "RFP", "Bids"]
+    alt = ""
+    try:
+        import mediakit
+        alt = mediakit.alt_text(*card_data(item))
+    except Exception:  # noqa: BLE001  the gate reports a missing alt; the post is held, not broken
+        alt = ""
+    if f:
+        c, total, n7 = f["country"], f["total"], f["within7"]
+        hook = (HOOKS7[n % len(HOOKS7)] if n7 else HOOKS0[n % len(HOOKS0)]).format(n7=f"{n7:,}", total=f"{total:,}", country=c)
+        word = "tender" if total == 1 else "tenders"
+        summary = (f"{total:,} open public {word} in {c} today, from {f['srcs']}." + (f" {n7:,} close within 7 days." if n7 else "")
+                   + " Soonest deadline first, each linked to the original notice. No sign-up needed to read it.")
+        pts = [f"Closes {human_date(r['deadline'], short=True)}: {fit(r['title'], 90)}" + (f" ({fit(r['org'], 45)})" if (r.get('org') or '').strip() else "")
+               for r in f["soonest"][:3]]
+        lede_ = f"{total:,} open public {word} in {c} today, from {f['srcs']}, soonest deadline first." if not n7 else \
+            f"{total:,} open in all, from {f['srcs']}. Each one links to the original notice."
+        st = {"keyphrase": f"open tenders in {c}", "title": item.get("short_title") or item["title"],
+              "blog_title": item.get("seo_title") or item["title"],
+              "pin_title": f"Open tenders in {c}: {total:,} public notices" + (f", {n7:,} closing within 7 days" if n7 else ""),
+              "hook": hook, "lede": lede_, "hooks": {"linkedin": LI_HOOKS[n % len(LI_HOOKS)]}, "summary": summary, "points": pts,
+              "points_title": f"Tenders in {c} closing soonest", "takeaway": TIPS[n % len(TIPS)], "question": QUESTIONS[n % len(QUESTIONS)],
+              "topics": ["tenders", f"{c.lower()} tenders", "public procurement", "government contracts", "procurement", "tender opportunities",
+                         "bidding", "rfp", c.lower()],
+              "link_text": f"All open tenders in {c}, soonest deadline first"}
+    else:
+        head = (item.get("headline") or "").strip()
+        body = (item.get("body") or "").strip()
+        st = {"keyphrase": "", "title": item.get("seo_title") or item["title"], "hook": head or fit(body, 140),
+              "summary": fit(body, 280) if head else fit(body, 280), "points": [], "takeaway": TIPS[n % len(TIPS)],
+              "question": QUESTIONS[n % len(QUESTIONS)], "topics": [t.lower() for t in item.get("tags") or ["tenders", "procurement"]] + ["public procurement", "government contracts", "bidding"],
+              "link_text": "Open tenders by country"}
+    st.update(id=item["id"], url=item["url"], hashtags=tags_, alt=alt, long_html=long_html(item))
+    item["_story"] = st
+    return st
+
+
 def item_texts(item: dict) -> dict:
-    """Per-rail text. Bluesky 300 graphemes incl. link and 2 hashtags; Mastodon 500 with 5 CamelCase hashtags (screen
-    readers say them right); Facebook 3; Nostr hashtags + t-tags; Pinterest a keyword-led description with 4."""
-    url, head, body = item["url"], item["headline"], item["body"]
-    full = f"{head}\n\n{body}" if head else body
-    t2, t3, t5 = hashtags(item, 2), hashtags(item, 3), hashtags(item, 5)
-    room = 300 - len(url) - 1 - (len(t2) + 2 if t2 else 0)
-    bsky = fit(full, room)
-    if bsky.endswith("…") and len(body) > 0:  # mid-sentence cut: whole sentences of the body read better (the link card shows the headline)
-        alt = fit(body, room)
-        bsky = alt if not alt.endswith("…") else bsky
-    pin_desc = item.get("seo_desc") or body
-    return {
-        "bsky": bsky + ("\n\n" + t2 if t2 else "") + "\n" + url,
-        "mastodon": fit(full, 500 - len(url) - len(t5) - 3) + "\n" + url + ("\n" + t5 if t5 else ""),
-        "nostr": f"{full}\n\n{url}" + ("\n\n" + t5 if t5 else ""),
-        "discord": fit(full, 1800) + "\n" + url,
-        "facebook": f"{full}\n\n{url}" + ("\n\n" + t3 if t3 else ""),
-        "pinterest": fit(fit(pin_desc, 500 - len(hashtags(item, 4)) - 2) + "\n\n" + hashtags(item, 4), 500),
-        "blogger": "",  # composed as HTML in pub_blogger
-        "tumblr": "",   # composed as HTML in pub_tumblr
-    }
+    """Per-rail posts, each written natively for its platform (press v3, native.py); see playbook/PRESS-V3.md."""
+    return native.compose_all(story(item), LIVE_RAILS)
+
+
+def _post(item: dict, rail: str, post) -> dict:
+    return post if isinstance(post, dict) else native.COMPOSE[rail](story(item))
 
 
 def spotlight(db, day: str) -> dict | None:
@@ -268,7 +337,7 @@ def queued(db) -> dict | None:
 def creds(rail: str) -> bool:
     need = {"bsky": ["DESKOS_BSKY_ID", "DESKOS_BSKY_PASS"], "mastodon": ["DESKOS_MASTODON_TOKEN"], "nostr": ["DESKOS_NOSTR_NSEC"],
             "discord": ["DESKOS_DISCORD_WEBHOOK"], "facebook": ["DESKOS_BUFFER_KEY"], "pinterest": ["DESKOS_BUFFER_KEY"],
-            "blogger": ["DESKOS_BLOGGER_EMAIL"],
+            "blogger": ["DESKOS_BLOGGER_EMAIL"], "linkedin": ["DESKOS_BUFFER_KEY"],
             "tumblr": ["DESKOS_TUMBLR_CONSUMER_KEY", "DESKOS_TUMBLR_CONSUMER_SECRET", "DESKOS_TUMBLR_TOKEN", "DESKOS_TUMBLR_TOKEN_SECRET"]}[rail]
     return all(env(k) for k in need)
 
@@ -279,34 +348,58 @@ def _utf8_span(text: str, part: str) -> tuple[int, int]:
     return start, start + len(part.encode("utf-8"))
 
 
+def bsky_facets(text: str) -> list:
+    """Link and hashtag facets with UTF-8 byte offsets."""
+    out = []
+    for m in re.finditer(r"https?://\S+", text):
+        b0 = len(text[:m.start()].encode())
+        out.append({"index": {"byteStart": b0, "byteEnd": b0 + len(m.group(0).encode())}, "features": [{"$type": "app.bsky.richtext.facet#link", "uri": m.group(0)}]})
+    for m in re.finditer(r"(?<!\S)#([A-Za-z][A-Za-z0-9]{1,63})", text):
+        t0 = len(text[:m.start()].encode())
+        out.append({"index": {"byteStart": t0, "byteEnd": t0 + len(m.group(0).encode())}, "features": [{"$type": "app.bsky.richtext.facet#tag", "tag": m.group(1)}]})
+    return out
+
+
 def pub_bsky(item, text):
+    p = _post(item, "bsky", text)
     s, d = http("POST", "https://bsky.social/xrpc/com.atproto.server.createSession", data={"identifier": env("DESKOS_BSKY_ID"), "password": env("DESKOS_BSKY_PASS")})
     sess = ok_or_raise(s, d, "login")
     auth = {"Authorization": f"Bearer {sess['accessJwt']}"}
-    b0, b1 = _utf8_span(text, item["url"])
-    facets = [{"index": {"byteStart": b0, "byteEnd": b1}, "features": [{"$type": "app.bsky.richtext.facet#link", "uri": item["url"]}]}]
-    for m in re.finditer(r"(?<!\S)#([A-Za-z][A-Za-z0-9]{1,63})", text):
-        t0 = len(text[:m.start()].encode()); facets.append({"index": {"byteStart": t0, "byteEnd": t0 + len(m.group(0).encode())},
-                                                               "features": [{"$type": "app.bsky.richtext.facet#tag", "tag": m.group(1)}]})
-    external = {"uri": item["url"], "title": (item.get("seo_title") or item["title"])[:300], "description": fit(item.get("seo_desc") or item["body"], 280)}
+    external = {"uri": item["url"], "title": p["card"]["title"], "description": p["card"]["description"]}
     img = media(item, "wide")
     if img["png"]:
         s2, up = http("POST", "https://bsky.social/xrpc/com.atproto.repo.uploadBlob", raw=img["png"], headers={**auth, "Content-Type": "image/png"})
         external["thumb"] = ok_or_raise(s2, up, "image upload")["blob"]
-    rec = {"$type": "app.bsky.feed.post", "text": text, "createdAt": now_iso(), "langs": ["en"], "facets": facets,
+    rec = {"$type": "app.bsky.feed.post", "text": p["text"], "createdAt": now_iso(), "langs": ["en"], "facets": bsky_facets(p["text"]),
            "embed": {"$type": "app.bsky.embed.external", "external": external}}
+    if p.get("tags"):
+        rec["tags"] = p["tags"][:8]  # searchable, not shown: keeps the post itself clean
     s, d = http("POST", "https://bsky.social/xrpc/com.atproto.repo.createRecord", headers=auth,
                 data={"repo": sess["did"], "collection": "app.bsky.feed.post", "record": rec})
     d = ok_or_raise(s, d, "post")
+    root = parent = {"uri": d["uri"], "cid": d.get("cid", "")}
+    for i, t in enumerate(p.get("replies") or []):  # the value lives in the thread: the notices themselves, then the tip and the link
+        try:
+            r = {"$type": "app.bsky.feed.post", "text": t, "createdAt": now_iso(), "langs": ["en"], "facets": bsky_facets(t),
+                 "reply": {"root": root, "parent": parent}}
+            s3, d3 = http("POST", "https://bsky.social/xrpc/com.atproto.repo.createRecord", headers=auth,
+                          data={"repo": sess["did"], "collection": "app.bsky.feed.post", "record": r})
+            d3 = ok_or_raise(s3, d3, f"reply {i + 1}")
+            parent = {"uri": d3["uri"], "cid": d3.get("cid", "")}
+        except Exception as e:  # noqa: BLE001  the main post is up; a lost reply is reported, never retried as a new post
+            print(f"  bsky       reply {i + 1} failed: {type(e).__name__}: {str(e)[:120]}", flush=True)
+            break
     return f"https://bsky.app/profile/{sess.get('handle') or env('DESKOS_BSKY_ID')}/post/{d['uri'].rsplit('/', 1)[-1]}"
 
 
 def pub_mastodon(item, text):
+    p = _post(item, "mastodon", text)
+    text = p["text"]
     inst = env("DESKOS_MASTODON_INSTANCE", "https://mastodon.social").rstrip("/")
     auth = {"Authorization": f"Bearer {env('DESKOS_MASTODON_TOKEN')}"}
     img, form = media(item, "square"), [("status", text), ("visibility", "public"), ("language", "en")]
     if img["png"]:
-        body, ctype = multipart({"description": img["alt"][:1500]}, "file", "card.png", img["png"], "image/png")
+        body, ctype = multipart({"description": (p.get("alt") or img["alt"])[:1500]}, "file", "card.png", img["png"], "image/png")
         s0, up = http("POST", f"{inst}/api/v2/media", raw=body, headers={**auth, "Content-Type": ctype}, timeout=60)
         mid = ok_or_raise(s0, up, "image upload")["id"]
         for _ in range(6):  # 202 = still processing; a status with an unready image is refused
@@ -321,6 +414,7 @@ def pub_mastodon(item, text):
 
 
 def pub_discord(item, text):
+    text = _post(item, "discord", text)["text"]
     url = env("DESKOS_DISCORD_WEBHOOK")
     img = media(item, "wide")
     embed = {"title": (item.get("seo_title") or item["title"])[:256], "url": item["url"], "description": fit(item.get("seo_desc") or item["body"], 400), "color": 0x60A5FA}
@@ -408,6 +502,7 @@ async def _relay_send(url: str, ev: dict, timeout: float = 12.0) -> bool:
 
 
 def pub_nostr(item, text):
+    text = _post(item, "nostr", text)["text"]
     img = media(item, "square")
     tags = [["t", t] for t in dict.fromkeys(x.lower() for x in item.get("tags", []) + item.get("hashtags", []))] + [["r", item["url"]]]
     if img["url"]:
@@ -460,13 +555,27 @@ def buffer_post(inp: dict) -> str:
 
 
 def pub_facebook(item, text):
+    p = _post(item, "facebook", text)
     ch = buffer_channel("facebook")
     img = media(item, "square")
-    return buffer_post({"channelId": ch["id"], "text": text, "mode": "shareNow", "schedulingType": "automatic",
-                        "assets": [{"image": {"url": img["url"], "metadata": {"altText": img["alt"][:1000]}}}], "metadata": {"facebook": {"type": "post"}}})
+    return buffer_post({"channelId": ch["id"], "text": p["text"], "mode": "shareNow", "schedulingType": "automatic",
+                        "assets": [{"image": {"url": img["url"], "metadata": {"altText": (p.get("alt") or img["alt"])[:1000]}}}], "metadata": {"facebook": {"type": "post"}}})
+
+
+def pub_linkedin(item, text):
+    """LinkedIn through Buffer: a first-person professional post with the card. Waits until a LinkedIn channel is connected."""
+    p = _post(item, "linkedin", text)
+    try:
+        ch = buffer_channel("linkedin")
+    except RailError as e:
+        raise WaitingError("LinkedIn is not connected in Buffer yet: connect the DeskOS LinkedIn page in Buffer; it posts on the next run") from e
+    img = media(item, "wide")
+    return buffer_post({"channelId": ch["id"], "text": p["text"], "mode": "shareNow", "schedulingType": "automatic",
+                        "assets": [{"image": {"url": img["url"], "metadata": {"altText": (p.get("alt") or img["alt"])[:1000]}}}]})
 
 
 def pub_pinterest(item, text):
+    text = _post(item, "pinterest", text)
     ch = buffer_channel("pinterest")
     board = env("DESKOS_PINBOARD", PINBOARD)
     if not board:
@@ -484,10 +593,11 @@ def pub_pinterest(item, text):
         raise
 
 
-def _pin(ch, board, img, item, text):
-    return buffer_post({"channelId": ch["id"], "text": text, "mode": "shareNow", "schedulingType": "automatic",
-                        "assets": [{"image": {"url": env("DESKOS_PIN_IMAGE") or img["url"], "metadata": {"altText": img["alt"][:500]}}}],
-                        "metadata": {"pinterest": {"boardServiceId": board, "title": fit(item.get("short_title") or item.get("seo_title") or item["title"], 100), "url": item["url"]}}})
+def _pin(ch, board, img, item, p):
+    """Pinterest is a search engine: keyword-first title, a natural description with no hashtags, real alt text."""
+    return buffer_post({"channelId": ch["id"], "text": p["description"], "mode": "shareNow", "schedulingType": "automatic",
+                        "assets": [{"image": {"url": env("DESKOS_PIN_IMAGE") or img["url"], "metadata": {"altText": (p.get("alt") or img["alt"])[:500]}}}],
+                        "metadata": {"pinterest": {"boardServiceId": board, "title": p["title"], "url": p.get("link") or item["url"]}}})
 
 
 class WaitingError(Exception):
@@ -587,7 +697,7 @@ def long_html(item, img: dict | None = None) -> str:
                ("Is the list free?", "Yes. The country pages are free to read with no sign-up."),
                ("Can I bid through DeskOS?", "No. Bids go to the buyer, through the original notice or portal. DeskOS finds and organises the notices.")]
     else:
-        out += [f"<p><b>{E(item['headline'])}</b></p>"] if item.get("headline") else []
+        out += [f"<h2>{E(item['headline'])}</h2>"] if item.get("headline") else []
         out += [f"<p>{E(p)}</p>" for p in re.split(r"\n\s*\n", item["body"].strip()) if p.strip()]
         faq = [("Where do the tenders come from?", "From public sources only: the World Bank, UN agencies (UNGM and UNDP), the EBRD, the EU's TED, and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia."),
                ("How often is it updated?", "Every morning (UTC). Closed notices drop off on their deadline."),
@@ -607,7 +717,7 @@ def pub_blogger(item, text):
     db, to = _RUN.get("db"), env("DESKOS_BLOGGER_EMAIL")
     if not db:
         raise RailError("no database client")
-    title = item.get("seo_title") or item["title"]
+    title = _post(item, "blogger", text)["title"]
     r = db.q("INSERT INTO outbox (to_email, subject, body, kind, ref, created_at) VALUES (?, ?, ?, 'press', ?, ?) RETURNING id",
              [to, title[:200], long_html(item, media(item, "wide")) + "\n#end", item["id"][:80], now_iso()])[0]["results"]
     _RUN["blogger_outbox"] = r[0]["id"] if r else None
@@ -627,13 +737,14 @@ def blogger_check(db, led) -> str:
 
 
 def pub_tumblr(item, text):
+    """A titled text post: Tumblr search reads the title, the text and up to 30 tags (the first five carry the tag pages).
+    Shorter and more conversational than the blog post, so search engines do not see the same article twice."""
+    p = _post(item, "tumblr", text)
     blog = env("DESKOS_TUMBLR_BLOG", TUMBLR_BLOG)
     url = f"https://api.tumblr.com/v2/blog/{blog}.tumblr.com/post"
     img = media(item, "square")
-    tags = [t.lower() for t in item.get("tags", [])] + [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", t).lower() for t in item.get("hashtags", [])]
-    tags = list(dict.fromkeys(t for t in tags if t))[:20]
-    caption = f"<h2>{E(item.get('seo_title') or item['title'])}</h2>\n" + long_html(item)
-    form = {"type": "photo", "source": img["url"], "caption": caption, "link": item["url"], "tags": ",".join(tags)}
+    pic = f'<p><img src="{E(img["url"], quote=True)}" alt="{E(p.get("alt") or img["alt"], quote=True)}"></p>' if img.get("url") else ""
+    form = {"type": "text", "format": "html", "title": p["title"], "body": pic + p["html"], "tags": ",".join(p["tags"]), "slug": p["slug"]}
     h = oauth1.auth_header("POST", url, form, env("DESKOS_TUMBLR_CONSUMER_KEY"), env("DESKOS_TUMBLR_CONSUMER_SECRET"),
                            env("DESKOS_TUMBLR_TOKEN"), env("DESKOS_TUMBLR_TOKEN_SECRET"))
     st, body = http("POST", url, form=form, headers={"Authorization": h})
@@ -644,10 +755,10 @@ def pub_tumblr(item, text):
 
 
 PUBLISH = {"bsky": pub_bsky, "mastodon": pub_mastodon, "nostr": pub_nostr, "discord": pub_discord, "facebook": pub_facebook, "pinterest": pub_pinterest,
-           "blogger": pub_blogger, "tumblr": pub_tumblr}
+           "blogger": pub_blogger, "tumblr": pub_tumblr, "linkedin": pub_linkedin}
 HANDLES = {"bsky": lambda: "@" + env("DESKOS_BSKY_ID"), "mastodon": lambda: "@deskos@" + urllib.parse.urlparse(env("DESKOS_MASTODON_INSTANCE", "https://mastodon.social")).netloc,
            "nostr": lambda: "npub (DESKOS_NOSTR_NSEC)", "discord": lambda: "DeskOS server webhook", "facebook": lambda: "via Buffer", "pinterest": lambda: "deskos0871 via Buffer",
-           "blogger": lambda: "desk-os.blogspot.com (post-by-email)", "tumblr": lambda: "desk-os.tumblr.com"}
+           "blogger": lambda: "desk-os.blogspot.com (post-by-email)", "tumblr": lambda: "desk-os.tumblr.com", "linkedin": lambda: "via Buffer"}
 
 
 # ---------------------------------------------------------------- run
@@ -705,6 +816,7 @@ def main(argv=None) -> int:
         print("nothing to post (no queued item and no harvest counts yet)")
         return 0
     texts = item_texts(item)
+    st_ = story(item)
     only = {x.strip() for x in a.only.split(",") if x.strip()}
     report, posted, errors = {}, 0, 0
     print(f"item {item['id']} ({item['kind']}): {item['headline']} | {item['url']}")
@@ -724,8 +836,12 @@ def main(argv=None) -> int:
             report[rail] = {"status": "done", "detail": f"already posted {item['id']}", "url": led.get("url", "")}
         elif not a.force and not due(row, led, now_ts):
             report[rail] = {"status": "not_due", "detail": f"{row.get('per_week')} a week; last {led.get('last_at', '')}"}
+        elif probs := native.gate(rail, texts[rail], st_):
+            report[rail] = {"status": "held", "detail": "findability gate: " + "; ".join(probs)[:180]}  # never post a weak or broken post
+            errors += 1
         elif not a.live:
-            report[rail] = {"status": "dry", "detail": texts[rail][:120]}
+            pv = texts[rail]
+            report[rail] = {"status": "dry", "detail": (pv.get("text") or pv.get("title") or "").replace("\n", " ")[:120]}
         else:
             try:
                 url = PUBLISH[rail](item, texts[rail])
