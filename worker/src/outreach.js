@@ -69,7 +69,7 @@ export function awardTouch(env, lead, stats) {
   const s = stats || {};
   const named = bidders > 1 ? `Your firm is named in it, one of ${bidders} firms that bid.` : "Your firm is named in it.";
   const intro = `I was reading the World Bank's award notice for "${title}" in ${country}${when ? `, published on ${when}` : ""}. ${named}`;
-  const field = s.firms ? `In the last twelve months, ${fmt(s.firms)} local firms were named as bidders in World Bank award notices across Southern and East Africa, and ${fmt(s.no_win)} of them did not win a single contract. Of the bids that were set aside, ${s.admin_pct}% fell on paperwork that a second pair of eyes would have caught, and ${s.tech_pct}% on the technical score.` : "";
+  const field = s.firms ? `In the last twelve months, ${fmt(s.firms)} local firms were named as bidders in World Bank award notices across Southern and East Africa, and ${fmt(s.no_win)} of them did not win a single contract. Of the bids that were set aside, ${s.admin_pct}% fell on paperwork, such as eligibility, missing documents or a late or unsigned bid, and ${s.tech_pct}% on the technical score.` : "";
   let subject, middle;
   if (n.r === "won") {
     subject = `${name}: after the ${clip(title, 60)} award`;

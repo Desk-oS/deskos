@@ -99,7 +99,7 @@ export function awardsIndex(s) {
 ${statCards(s)}
 <h2>Pick a country</h2><div class="grid">${list}</div>
 <h2>What these numbers mean for your next bid</h2><div class="card small">
-<p><b>Most losses are not about price.</b> ${s.admin_pct}% of the bids set aside in the last year fell on paperwork that a second pair of eyes catches before submission. That is what Bid Check is for.</p>
+<p><b>Many bids never reach the price comparison.</b> ${s.admin_pct}% of the bids set aside in the last year fell on paperwork: eligibility, missing or unsigned documents, late submission, bid security. Bid Check reviews your pack against the tender's own requirements before you submit.</p>
 <p><b>The rest is the technical score.</b> ${s.tech_pct}% missed the minimum technical score. Key experts' CVs in the funder's format and a methodology that answers the terms of reference carry most of those points.</p>
 <p><b>Foreign winners need local partners.</b> ${s.foreign_wins} awards in the year went to firms from outside the region. Those are your teaming and subcontracting conversations.</p>
 <p class="muted">Source: World Bank Contract Award notices (public), counted by DeskOS on ${esc(s.day)}. Losing firms are never named on DeskOS pages.</p></div>`,
