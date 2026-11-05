@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import awards as A  # noqa: E402
+A.time.sleep = lambda s: None  # no Nominatim pause in tests
 
 NOTICE = {
     "id": "OP00477834", "project_ctry_name": "Kenya", "project_name": "Kenya Development Response to Displacement Impacts Project",
@@ -89,10 +90,10 @@ class AwardTests(unittest.TestCase):
         self.assertEqual(A.verify_site("Aaki Consultants Kenya", "KE", "https://example-directory.com/aaki", lambda u: ""), ("", ""))
 
     def test_find_contact_prefers_osm_and_never_guesses(self):
-        poster = lambda ep, body: {"elements": [{"type": "node", "id": 5, "tags": {"name": "Aaki Consultants Kenya", "email": "office@aaki.co.ke"}}]}
+        poster = lambda q: [{"osm_type": "node", "osm_id": 5, "name": "Aaki Consultants Kenya", "extratags": {"email": "office@aaki.co.ke"}}, {"name": "Other Firm", "extratags": {"email": "x@y.co.ke"}}]
         c = A.find_contact("Aaki Consultants Kenya", "KE", getter=lambda u: "", poster=poster, searcher=lambda q: [])
         self.assertEqual((c["email"], c["how"]), ("office@aaki.co.ke", "osm"))
-        none = A.find_contact("Aaki Consultants Kenya", "KE", getter=lambda u: "", poster=lambda ep, b: {"elements": []}, searcher=lambda q: ["https://www.linkedin.com/company/aaki"])
+        none = A.find_contact("Aaki Consultants Kenya", "KE", getter=lambda u: "", poster=lambda q: [{"name": "Aaki Consultants Kenya Branch", "extratags": {"email": "wrong@other.co.ke"}}], searcher=lambda q: ["https://www.linkedin.com/company/aaki"])
         self.assertEqual(none["email"], "")
 
     def test_write_and_discover_sql(self):

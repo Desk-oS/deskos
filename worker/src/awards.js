@@ -11,7 +11,7 @@ export const AWARD_COUNTRIES = {
   ZA: "South Africa", BW: "Botswana", NA: "Namibia", LS: "Lesotho", SZ: "Eswatini", BI: "Burundi", MG: "Madagascar", SO: "Somalia", SS: "South Sudan",
 };
 // Measured on the full 12 months to 4 Nov 2026 (6,778 notices); the live numbers replace these after each harvest.
-export const STATS_FALLBACK = { day: "2026-11-05", firms: 3927, no_win: 3614, notices: 6778, rejected: 697, admin_pct: 44, tech_pct: 54, foreign_wins: 198, avg_bidders: 3.6, countries: 18 };
+export const STATS_FALLBACK = { day: "2026-11-05", firms: 3927, no_win: 3610, notices: 6778, rejected: 697, admin_pct: 44, tech_pct: 54, foreign_wins: 198, avg_bidders: 3.6, countries: 18 };
 
 export async function awardStats(env) {
   try {

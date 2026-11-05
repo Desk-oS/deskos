@@ -243,7 +243,7 @@ def verify_site(name, cc, site, getter):
     return "", ""
 
 
-def http_text(u, timeout=15):
+def http_text(u, timeout=8):
     req = urllib.request.Request(u, headers={"User-Agent": BROWSER_UA, "Accept-Language": "en"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read(600_000).decode("utf8", "replace")
@@ -275,25 +275,29 @@ def search_urls(query, getter=http_text):
 
 
 def osm_lookup(name, cc, poster=None):
-    """An OpenStreetMap listing with exactly this name (or without Ltd/Limited) in this country."""
-    variants = {name, re.sub(r"\s+(ltd|limited|pty ltd|\(pty\) ltd|plc)\.?$", "", name, flags=re.I).strip()}
-    rx = "|".join(re.escape(v).replace('"', "") for v in variants if len(v) >= 4)
-    q = f'[out:json][timeout:20];area["ISO3166-1"="{cc}"][admin_level=2]->.a;nwr["name"~"^({rx})$",i](area.a);out tags 3;'
-    poster = poster or (lambda ep, body: H.http_json(ep, data=body.encode(), headers={"Content-Type": "application/x-www-form-urlencoded"}, tries=1, timeout=40))
-    for ep in ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"):
-        try:
-            d = poster(ep, "data=" + urllib.parse.quote(q))
-        except Exception:
-            continue
-        for el in d.get("elements") or []:
-            t = el.get("tags") or {}
-            em = str(t.get("email") or t.get("contact:email") or "").split(";")[0].strip().lower().replace("mailto:", "")
-            web = t.get("website") or t.get("contact:website") or ""
-            if EMAIL.fullmatch(em or "-"):
-                return em, web, f"https://www.openstreetmap.org/{el['type']}/{el['id']}"
-            if web:
-                return "", web, ""
+    """An OpenStreetMap listing with this exact name (with or without Ltd/Limited) in this country, via Nominatim
+    (about 0.5 s a query; the usage policy asks for at most 1 a second and a real User-Agent)."""
+    base = re.sub(r"\s+(ltd|limited|pty ltd|\(pty\) ltd|plc|llc)\.?$", "", name, flags=re.I).strip()
+    want = {name.lower(), base.lower()}
+    poster = poster or (lambda q: H.http_json("https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(
+        {"q": q, "countrycodes": cc.lower(), "format": "jsonv2", "extratags": 1, "limit": 5}),
+        headers={"User-Agent": "DeskOS award-radar (deskos@atomicmail.io)"}, tries=1, timeout=12))
+    try:
+        time.sleep(1.1)
+        res = poster(base or name)
+    except Exception:
         return "", "", ""
+    for el in res or []:
+        nm = str(el.get("name") or "").strip().lower()
+        if nm not in want and re.sub(r"\s+(ltd|limited|plc)\.?$", "", nm) not in want:
+            continue
+        t = el.get("extratags") or {}
+        em = str(t.get("email") or t.get("contact:email") or "").split(";")[0].strip().lower().replace("mailto:", "")
+        web = t.get("website") or t.get("contact:website") or ""
+        if EMAIL.fullmatch(em or "-"):
+            return em, web, f"https://www.openstreetmap.org/{el.get('osm_type', 'node')}/{el.get('osm_id', '')}"
+        if web:
+            return "", web, ""
     return "", "", ""
 
 
@@ -375,13 +379,18 @@ def stats(db):
     return out
 
 
-def discover(db, limit, finder=find_contact, now=None):
+def discover(db, limit, finder=find_contact, now=None, budget=150):
     """Look up published contacts for up to `limit` award leads not tried yet (consultancies and newest bids first)."""
     rows = db.q("SELECT lead_id, name, country_code, note FROM leads WHERE source = 'wb_award' AND status = 'no_email' AND json_valid(note) "
                 "AND COALESCE(json_extract(note, '$.x'), 0) = 0 ORDER BY json_extract(note, '$.k') DESC, json_extract(note, '$.d') DESC LIMIT ?", [limit])[0]["results"]
     now = now or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     found = 0
+    start = time.monotonic()
+    tried = 0
     for r in rows:
+        if time.monotonic() - start > budget:
+            break  # the rest wait for the next run, untouched
+        tried += 1
         try:
             c = finder(r["name"], r["country_code"])
         except Exception:
@@ -391,7 +400,7 @@ def discover(db, limit, finder=find_contact, now=None):
         db.q("UPDATE leads SET email = ?, website = CASE WHEN ? != '' THEN ? ELSE website END, status = ?, "
              "note = json_set(note, '$.x', 1, '$.h', ?, '$.p', ?), updated_at = ? WHERE lead_id = ?",
              [email, c.get("website", ""), c.get("website", ""), "new" if email else "no_email", c.get("how", ""), H.clip(c.get("page", ""), 200), now, r["lead_id"]])
-    return len(rows), found
+    return tried, found
 
 
 def main(argv=None):
