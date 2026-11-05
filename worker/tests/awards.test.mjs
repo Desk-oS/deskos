@@ -2,6 +2,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import worker, { createUnit } from "../src/index.js";
 import { COMPARE, STATS_FALLBACK } from "../src/awards.js";
+import { firstTouch, linkReply } from "../src/outreach.js";
 import { adminHeaders, ctx, makeEnv, mockFetch, req, wbPayload } from "./helpers.mjs";
 
 let env;
@@ -121,4 +122,49 @@ test("the Bid and Proposal Pack is included in Pro", async () => {
   assert.equal(r.status, 200);
   assert.match(r.headers.get("Content-Disposition"), /attachment/);
   assert.match(await (await call(`/os/${u.unit_id}`, { headers: { Cookie: cookie } })).text(), /Bid and Proposal Pack/);
+});
+
+const awardLead = (r) => ({ lead_id: "wb:824500", name: "Aaki Consultants Kenya", email: "info@aaki.co.ke", desk: "tender_esg", country_code: "KE", category: "consulting", source: "wb_award",
+  note: JSON.stringify({ t: "Design & Supervise the Implementation of 5 Huduma Centres in Borderland Areas", c: "Kenya", d: "2026-10-28", n: 7, r, m: "Consultant Qualification Selection", u: "https://projects.worldbank.org/x", k: 1, x: 1 }) });
+
+test("award first touch names the tender, country, date and bidders; never a rejection, never a link", () => {
+  const e = { SENDER_NAME: "Courage" };
+  for (const role of ["rejected", "evaluated"]) {
+    const t = firstTouch(e, awardLead(role), [], STATS_FALLBACK);
+    assert.match(t.subject, /Aaki Consultants Kenya: the Design & Supervise/);
+    assert.match(t.body, /"Design & Supervise the Implementation of 5 Huduma Centres in Borderland Areas" in Kenya, published on 28 October 2026/);
+    assert.match(t.body, /one of 7 firms that bid/);
+    assert.match(t.body, /3,927 local firms/);
+    assert.match(t.body, /44% fell on paperwork/);
+    assert.doesNotMatch(t.body, /reject|non.?responsive|disqualif|scored low|failed/i);
+    assert.doesNotMatch(t.body, /https?:|www\./);
+    assert.doesNotMatch(t.body, /OpenStreetMap/);
+    assert.match(t.body, /reply to this email/);
+  }
+  const won = firstTouch(e, awardLead("won"), [], STATS_FALLBACK);
+  assert.match(won.body, /Congratulations: the notice names you as the winner/);
+  assert.doesNotMatch(won.body, /https?:/);
+  const r = linkReply({ PUBLIC_URL: "https://deskos.example" }, awardLead("rejected"), "x");
+  assert.match(r.body, /\/awards\/ke/);
+});
+
+test("award leads go first in the queue and a skip keeps their bid note", async () => {
+  const { queueFirstTouches } = await import("../src/outreach.js");
+  const { armMail } = await import("./helpers.mjs");
+  armMail(env);
+  env.AUTO_OUTREACH = "on"; env.POSTAL_ADDRESS = "Jacaranda Labs, P.O. Box 900, Bulawayo, Zimbabwe"; env.OUTREACH_START = "2026-01-01";
+  const at = "2026-11-01T00:00:00Z";
+  await env.DB.prepare("INSERT INTO leads (lead_id, name, email, desk, country_code, category, source, note, status, created_at, updated_at) VALUES ('osm:node/1', 'Old Osm Firm', 'a@osm.test', 'tender_esg', 'KE', 'consulting', 'osm', '', 'new', '2026-10-01', ?)").bind(at).run();
+  const l = awardLead("rejected");
+  await env.DB.prepare("INSERT INTO leads (lead_id, name, email, desk, country_code, category, source, note, status, created_at, updated_at) VALUES (?, ?, ?, 'tender_esg', 'KE', 'consulting', 'wb_award', ?, 'new', '2026-11-02', ?)").bind(l.lead_id, l.name, l.email, l.note, at).run();
+  await env.DB.prepare("INSERT INTO leads (lead_id, name, email, desk, country_code, category, source, note, status, created_at, updated_at) VALUES ('wb:2', 'Blocked Award Firm', 'x@blocked.test', 'tender_esg', 'KE', 'consulting', 'wb_award', ?, 'new', '2026-11-03', ?)").bind(l.note, at).run();
+  await env.DB.prepare("INSERT INTO dnc (entry, reason, created_at) VALUES ('blocked.test', 'reply_stop', ?)").bind(at).run();
+  const out = await queueFirstTouches(env, { max: 2, manual: true });
+  assert.equal(out.queued, 2);
+  const first = await env.DB.prepare("SELECT to_email, subject FROM outbox WHERE kind = 'first' ORDER BY id LIMIT 1").first();
+  assert.equal(first.to_email, "info@aaki.co.ke");
+  const skipped = await env.DB.prepare("SELECT status, note FROM leads WHERE lead_id = 'wb:2'").first();
+  assert.equal(skipped.status, "skip");
+  assert.equal(JSON.parse(skipped.note).why, "dnc");
+  assert.equal(JSON.parse(skipped.note).n, 7);
 });

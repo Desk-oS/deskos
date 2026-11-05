@@ -5,6 +5,7 @@
 // Daily cap (T1+T2+T3) ramps 10 -> 25 -> 50 from 5 Nov 2026; the brake pauses new T1s on bounces > 5% or stops > 3%.
 import { DESKS, SOURCE_COUNT, countryName, sourceShort } from "./catalog.js";
 import { countryNotices } from "./feeds.js";
+import { awardStats } from "./awards.js";
 import { buildPdf } from "./pdf.js";
 import { FREE_PAGES } from "./free.js";
 import { clip, hmacHex, nowIso, publicUrl } from "./lib.js";
@@ -49,9 +50,46 @@ export function openForCountry(notices, cc) {
     .sort((x, y) => (x.deadline || "9999").localeCompare(y.deadline || "9999"));
 }
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const longDay = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || "") ? `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : "");
+const fmt = (n) => Number(n || 0).toLocaleString("en-US");
+
+// Award leads (harvest/awards.py): the firm is named in a public World Bank award notice. The first touch names that
+// tender, its country and date, and the number of firms that bid. It never says the firm was rejected or scored low,
+// even when the notice does: that is theirs to share, not ours to tell. stats = the award_stats numbers.
+export function awardTouch(env, lead, stats) {
+  let n = {};
+  try { n = JSON.parse(lead.note || "{}"); } catch { n = {}; }
+  const name = clip(lead.name, 80);
+  const country = n.c || countryName(lead.country_code);
+  const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
+  const title = clip(n.t || "the contract", 150);
+  const when = longDay(n.d);
+  const bidders = Number(n.n) || 0;
+  const s = stats || {};
+  const named = bidders > 1 ? `Your firm is named in it, one of ${bidders} firms that bid.` : "Your firm is named in it.";
+  const intro = `I was reading the World Bank's award notice for "${title}" in ${country}${when ? `, published on ${when}` : ""}. ${named}`;
+  const field = s.firms ? `In the last twelve months, ${fmt(s.firms)} local firms were named as bidders in World Bank award notices across Southern and East Africa, and ${fmt(s.no_win)} of them did not win a single contract. Of the bids that were set aside, ${s.admin_pct}% fell on paperwork that a second pair of eyes would have caught, and ${s.tech_pct}% on the technical score.` : "";
+  let subject, middle;
+  if (n.r === "won") {
+    subject = `${name}: after the ${clip(title, 60)} award`;
+    middle = [intro, "", "Congratulations: the notice names you as the winner. You will know better than anyone what that bid cost: the CVs chased, the methodology rewritten at night, the security found somewhere.",
+      "", "The firms you beat will be back with sharper prices next time. " + (field ? field + " " : "") + "The firms that keep winning are usually the ones who know what the last contract went for.",
+      "", `I built DeskOS so that small firms bid with what the big ones know: who won each contract in ${country}, at what price, against how many bidders, and the published reasons the other bids fell. I have the last 90 days of awards in ${country} in one table, free, and I would be glad to send it, with a free desk that brings the new tenders every morning.`];
+  } else {
+    subject = `${name}: the ${clip(title, 60)} tender`;
+    middle = [intro, "", "A bid like that takes weeks: the CVs chased, the methodology rewritten at night, the bid security found somewhere. Then the notice goes up with another name on the first line, and the weeks go with it.",
+      "", (field ? `You are far from alone. ${field}` : "You are far from alone: most firms named in these notices win nothing in a year.") + " None of that is about how good a firm is at the work. It is about the parts of the bid nobody has time to check.",
+      "", `I built DeskOS so that small firms bid with what the big ones know: who won each contract in ${country}, at what price, against how many bidders, and the published reasons the other bids fell. I have the last 90 days of awards in ${country} in one table, free, and I would be glad to send it, with a free desk that brings the new tenders every morning.`];
+  }
+  const body = [`Hello ${name} team,`, "", ...middle, "", "If you would like it, just reply to this email and I will send it. No card, nothing to sign.", "", sender, "DeskOS"].join("\n");
+  return { subject: clip(subject, 180), body };
+}
+
 // One personal first touch. Every fact in it is checkable: where we found the firm (OpenStreetMap)
 // and, for tender firms, a real open tender in their own country that morning, named with its source.
-export function firstTouch(env, lead, notices = []) {
+export function firstTouch(env, lead, notices = [], stats = null) {
+  if (lead.source === "wb_award") return awardTouch(env, lead, stats);
   const desk = DESKS[lead.desk];
   const country = countryName(lead.country_code);
   const where = [lead.city, country].filter(Boolean).join(", ");
@@ -127,7 +165,9 @@ export function leadLinks(env, lead) {
   const desk = DESKS[lead.desk] || {};
   const freebie = desk.feed ? ["The bid / no-bid scorecard (Excel)", `${base}/files/DeskOS-bid-no-bid-scorecard.xlsx`]
     : lead.desk === "customs_ip" ? ["The landed-cost cheat sheet", `${base}/free/landed-cost`] : ["The safari margin cheat sheet", `${base}/free/safari-margin`];
+  const award = lead.source === "wb_award" ? [`Who won in ${countryName(lead.country_code)} in the last 90 days, with prices and bidder counts: ${base}/awards/${String(lead.country_code || "").toLowerCase()}`] : [];
   return [
+    ...award,
     `Your free desk (a minute, no card): ${base}/start?desk=${lead.desk}&country=${lead.country_code}`,
     `A sample desk to look at first: ${base}/sample/${lead.desk}`,
     `${freebie[0]}: ${freebie[1]}`,
@@ -236,9 +276,10 @@ export async function queueFirstTouches(env, opts = {}) {
   if (room <= 0) return out;
   const brake = await weekBrake(env, now);
   if (brake) { out.reason = brake; out.brake = brake; return out; }
-  const leads = (await env.DB.prepare("SELECT * FROM leads WHERE status = 'new' AND email != '' ORDER BY created_at LIMIT ?").bind(Math.min(room * 2, 120)).all()).results || [];
+  const leads = (await env.DB.prepare("SELECT * FROM leads WHERE status = 'new' AND email != '' ORDER BY source = 'wb_award' DESC, created_at LIMIT ?").bind(Math.min(room * 2, 120)).all()).results || [];
   const fetcher = opts.fetch || fetch;
   const byCountry = new Map();
+  let stats = null;
   for (const l of leads) {
     if (room <= 0) break;
     const to = l.email.toLowerCase();
@@ -248,7 +289,7 @@ export async function queueFirstTouches(env, opts = {}) {
     else if (await env.DB.prepare("SELECT 1 AS x FROM units WHERE email = ? LIMIT 1").bind(to).first()) why = "already has a desk";
     else if (!(await domainHasMx(to.split("@")[1], fetcher))) why = "domain receives no mail";
     if (why) {
-      await env.DB.prepare("UPDATE leads SET status = 'skip', note = ?, updated_at = ? WHERE lead_id = ?").bind(why, nowIso(), l.lead_id).run();
+      await env.DB.prepare("UPDATE leads SET status = 'skip', note = CASE WHEN source = 'wb_award' AND json_valid(note) THEN json_set(note, '$.why', ?) ELSE ? END, updated_at = ? WHERE lead_id = ?").bind(why, why, nowIso(), l.lead_id).run();
       out.skipped.push({ lead_id: l.lead_id, why });
       continue;
     }
@@ -257,7 +298,8 @@ export async function queueFirstTouches(env, opts = {}) {
       if (!byCountry.has(l.country_code)) byCountry.set(l.country_code, await countryNotices(env, l.country_code, { limit: 30, fetch: opts.fetch }));
       notices = byCountry.get(l.country_code);
     }
-    const t = firstTouch(env, l, notices);
+    if (l.source === "wb_award" && !stats) stats = await awardStats(env);
+    const t = firstTouch(env, l, notices, stats);
     const id = await mail.enqueue(env, { to, subject: t.subject, body: `${t.body}${footer(postal)}`, kind: "first", ref: l.lead_id });
     if (id) {
       await env.DB.prepare("UPDATE leads SET status = 'contacted', updated_at = ? WHERE lead_id = ?").bind(nowIso(), l.lead_id).run();
