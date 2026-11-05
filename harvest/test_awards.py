@@ -166,6 +166,7 @@ class AwardTests(unittest.TestCase):
         self.assertIn("UNCLE SAMMY CONSTRUCTION", names)
         self.assertFalse(any("Reason" in x or "Mixed" in x for x in names))  # no clean name: skipped, never mis-named
         self.assertEqual(A.nice_name("SISTEMAS DE INFORMÁTICOS MOÇAMBIQUE, SARL"), "Sistemas de Informáticos Moçambique, Sarl")
+        self.assertEqual(A.nice_name(A.close_brackets("CABINET DE CONSEIL S.A (CECOS S.A")), "Cabinet de Conseil S.A (Cecos S.A)")
         self.assertEqual(A.strip_leak("24-DEC-25 MILESTONE BUSINESS ADVISORS, LDA."), "MILESTONE BUSINESS ADVISORS, LDA.")
         self.assertEqual(A.strip_leak("Grands Lacs avec une gestion collégiale sans actionnaires AVEDEC"), "AVEDEC")
         self.assertEqual(A.strip_leak("Reason ODAG CARITAS GITEGA est une ASBL à vocation"), "")

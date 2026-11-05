@@ -96,6 +96,11 @@ def strip_leak(name):
     return out if re.search(r"[A-ZÀ-Þ]{2}", out) else ""
 
 
+def close_brackets(name):
+    """'DANNY DESIGN GROUP (DDG' -> 'DANNY DESIGN GROUP (DDG)' (the trailing bracket is trimmed with the price debris)."""
+    return name + ")" * max(0, name.count("(") - name.count(")"))
+
+
 def clean_text(raw):
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw or ""))).strip()
 
@@ -110,7 +115,7 @@ def nice_name(name):
         elif core.isupper() and (len(core) <= 3 or not re.search(r"[AEIOUY]", core)) and core not in ("LTD", "INC", "PTY", "PLC", "LLC"):
             out.append(w)
         elif w.isupper():
-            out.append("-".join(p[:1] + p[1:].lower() for p in w.split("-")))
+            out.append("-".join(re.sub(r"^([^A-Za-zÀ-ÿ]*)(.)(.*)$", lambda m: m.group(1) + m.group(2) + m.group(3).lower(), p) for p in w.split("-")))
         else:
             out.append(w)
     return " ".join(out)
@@ -127,7 +132,7 @@ def parse_notice(n):
         role = {"Awarded Firm(s)": "won", "Rejected Firm(s)": "rejected"}.get(parts[i], "evaluated")
         body = parts[i + 1]
         ms = list(FIRM.finditer(body))
-        names = [strip_leak(LEFTOVER.split(re.sub(r"\s+", " ", m.group(1)).strip(" ,;:"))[-1].strip(" ,;:)")) for m in ms]
+        names = [close_brackets(strip_leak(LEFTOVER.split(re.sub(r"\s+", " ", m.group(1)).strip(" ,;:"))[-1].strip(" ,;:)"))) for m in ms]
         for j, m in enumerate(ms):
             name = names[j]
             if not name or re.search(r"\b(Price|Bid|Amount|Currency|Voting|Directly)\b", name):
