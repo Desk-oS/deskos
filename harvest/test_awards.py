@@ -101,7 +101,7 @@ class AwardTests(unittest.TestCase):
         parsed = [A.parse_notice(NOTICE), A.parse_notice(WORKS)]
         new, nb, nl = A.write(db, parsed, "2026-11-05T05:00:00Z")
         self.assertEqual(nb, sum(len(b) for _, b in parsed))
-        self.assertTrue(any("INSERT OR IGNORE INTO awards" in s for s, _ in db.sql))
+        self.assertTrue(any(s.startswith("INSERT INTO awards") and "ON CONFLICT(notice_id)" in s for s, _ in db.sql))
         self.assertTrue(all(len(s) < 100_000 for s, _ in db.sql))
         tried, found = A.discover(db, 5, finder=lambda n, cc: {"email": "info@aaki.co.ke", "website": "https://aaki.co.ke", "how": "site", "page": "https://aaki.co.ke/contact"})
         self.assertEqual((tried, found), (1, 1))
@@ -155,6 +155,21 @@ class AwardTests(unittest.TestCase):
         self.assertEqual(A.guess_domains("DATA TEAM UGANDA LIMITED", "UG")[:2], ["datateamuganda.co.ug", "datateamuganda.com"])
         dead = A.guess_site("DATA TEAM UGANDA LIMITED", "UG", get, resolve=lambda d: (_ for _ in ()).throw(OSError()))
         self.assertEqual(dead, ("", "", ""))
+
+    def test_names_keep_accents_and_drop_rejection_text(self):
+        n = dict(NOTICE, project_ctry_name="Mozambique", notice_text="Awarded Firm(s): SISTEMAS DE INFORMÁTICOS MOÇAMBIQUE, SARL (1038576) Avenida 24 de Julho Maputo Country: Mozambique "
+                 "Signed Contract Price MZN 100.00 Rejected Firm(s): ACME LDA (100001) Country: Mozambique Final Evaluation Price Reason for Rejection Non Responsive "
+                 "UNCLE SAMMY CONSTRUCTION (100002) Country: Mozambique Final Evaluation Price Reason for Rejection Does not meet Eligibility Requirements Mixed Case Firm Lda (100003) Country: Mozambique Final Evaluation Price")
+        a, bids = A.parse_notice(n)
+        names = [b["firm"] for b in bids]
+        self.assertEqual(a["winner"], "SISTEMAS DE INFORMÁTICOS MOÇAMBIQUE, SARL")
+        self.assertIn("UNCLE SAMMY CONSTRUCTION", names)
+        self.assertFalse(any("Reason" in x or "Mixed" in x for x in names))  # no clean name: skipped, never mis-named
+        self.assertEqual(A.nice_name("SISTEMAS DE INFORMÁTICOS MOÇAMBIQUE, SARL"), "Sistemas de Informáticos Moçambique, Sarl")
+        self.assertEqual(A.strip_leak("24-DEC-25 MILESTONE BUSINESS ADVISORS, LDA."), "MILESTONE BUSINESS ADVISORS, LDA.")
+        self.assertEqual(A.strip_leak("Grands Lacs avec une gestion collégiale sans actionnaires AVEDEC"), "AVEDEC")
+        self.assertEqual(A.strip_leak("Reason ODAG CARITAS GITEGA est une ASBL à vocation"), "")
+        self.assertEqual(A.strip_leak("CCCC Second Harbor Consultants Co., Ltd."), "CCCC Second Harbor Consultants Co., Ltd.")
 
 
 if __name__ == "__main__":

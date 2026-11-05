@@ -38,7 +38,7 @@ UA = "DeskOS/1.0 (award radar; low volume; simalidudu@gmail.com)"
 BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
 
 SECTION = re.compile(r"(Awarded Firm\(s\)|Evaluated Bidder\(s\)|Rejected Firm\(s\)|Evaluated Firm\(s\))\s*:")
-FIRM = re.compile(r"([A-Z0-9][A-Za-z0-9&.,'’/()\-+ ]{2,140}?) \((\d{4,9})\)(.*?)Country:\s*([A-Za-z'’ .,\-]+?)"
+FIRM = re.compile(r"([A-Z0-9À-ÖØ-Þ][A-Za-z0-9À-ÖØ-öø-ÿ&.,'’/()\-+ ]{2,140}?) \((\d{4,9})\)(.*?)Country:\s*([A-Za-z'’ .,\-]+?)"
                   r"(?=\s+(?:Final|Beneficial|Price|Scores|Bid Price|Evaluated|Reason|Signed|Rejected|Awarded)\b|\s*$)")
 LEFTOVER = re.compile(r"(?:[\d,]+\.\d{2}|Amount:|Price:|Currency:|Rank: \d+|Combined: [\d.]+|Financial: [\d.]+|\)\))\s*")
 ORG = re.compile(r"\b(LTD|LIMITED|CONSULT\w*|ASSOCIATES|COMPANY|CO\.|SERVICES|ENGINEER\w*|GROUP|PLC|INC|LLC|SARL|S\.?A\.?|PTY|"
@@ -72,6 +72,30 @@ def notice_day(n):
 JV = re.compile(r"\s+(?:IN\s+(?:JV|JOINT\s+VENTURE|ASSOCIATION|CONSORTIUM)\s+WITH|JOINT\s+VENTURE\s+WITH|JV\s+WITH|IN\s+JV)\s+", re.I)
 
 
+LEAK = re.compile(r"Reason for Rejection|Summary of Reason|\bRejection\b|\bReason\b|Final Evaluation Price|Technical Score|Minimum Qualifying Score|"
+                  r"Beneficial Ownership\w*(?: Details)?", re.I)
+DATE_PREFIX = re.compile(r"^\d{1,2}-[A-Za-z]{3}-\d{2,4}\s+")
+CONNECTORS = {"and", "of", "the", "for", "in", "de", "du", "des", "la", "le", "les", "et", "da", "do", "dos", "das", "e", "y", "para", "en", "und", "von"}
+
+
+def strip_leak(name):
+    """Text from the notice can run into the next firm's name: a rejection reason, an ownership note, a date
+    ("Reason for Rejection Non Responsive UNCLE SAMMY CONSTRUCTION", "24-DEC-25 MILESTONE ..."). Notices print firm
+    names in capitals, so keep the trailing capitalised run; if there is none, return '' (the bid is skipped, never mis-named)."""
+    name = DATE_PREFIX.sub("", name)
+    hits = list(LEAK.finditer(name))
+    prose = sum(1 for w in name.split() if w.islower() and w.strip(".,;:'’()") not in CONNECTORS) >= 2
+    if not hits and not prose:
+        return name
+    keep = []
+    for w in reversed(name[hits[-1].end() if hits else 0:].split()):
+        if re.search(r"[a-zß-öø-ÿ]", w):
+            break
+        keep.append(w)
+    out = " ".join(reversed(keep)).strip(" ,;:-.")
+    return out if re.search(r"[A-ZÀ-Þ]{2}", out) else ""
+
+
 def clean_text(raw):
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw or ""))).strip()
 
@@ -103,7 +127,7 @@ def parse_notice(n):
         role = {"Awarded Firm(s)": "won", "Rejected Firm(s)": "rejected"}.get(parts[i], "evaluated")
         body = parts[i + 1]
         ms = list(FIRM.finditer(body))
-        names = [LEFTOVER.split(re.sub(r"\s+", " ", m.group(1)).strip(" ,;:"))[-1].strip(" ,;:)") for m in ms]
+        names = [strip_leak(LEFTOVER.split(re.sub(r"\s+", " ", m.group(1)).strip(" ,;:"))[-1].strip(" ,;:)")) for m in ms]
         for j, m in enumerate(ms):
             name = names[j]
             if not name or re.search(r"\b(Price|Bid|Amount|Currency|Voting|Directly)\b", name):
@@ -456,10 +480,16 @@ def write(db, parsed, added):
     n = 0
     for i in range(0, len(awards), 30):
         vals = ",".join("(" + ",".join(lit(r[c]) for c in AWARD_COLS) + "," + lit(added) + ")" for r in awards[i:i + 30])
-        n += db.changes(db.q(f"INSERT OR IGNORE INTO awards ({', '.join(AWARD_COLS)}, added) VALUES {vals};"))
+        # a re-read corrects what an older parser got wrong (names, counts); `added` keeps the first sighting
+        n += db.changes(db.q(f"INSERT INTO awards ({', '.join(AWARD_COLS)}, added) VALUES {vals} ON CONFLICT(notice_id) DO UPDATE SET "
+                             "winner = excluded.winner, winner_cc = excluded.winner_cc, bidders = excluded.bidders, rejected = excluded.rejected, "
+                             "admin_rejected = excluded.admin_rejected, foreign_win = excluded.foreign_win, currency = excluded.currency, amount = excluded.amount "
+                             "WHERE awards.winner IS NOT excluded.winner OR awards.bidders IS NOT excluded.bidders OR awards.rejected IS NOT excluded.rejected;"))
     for i in range(0, len(bids), 60):
         vals = ",".join("(" + ",".join(lit(r[c]) for c in BID_COLS) + ")" for r in bids[i:i + 60])
-        db.q(f"INSERT OR IGNORE INTO award_bids ({', '.join(BID_COLS)}) VALUES {vals};")
+        db.q(f"INSERT INTO award_bids ({', '.join(BID_COLS)}) VALUES {vals} ON CONFLICT(notice_id, firm_id) DO UPDATE SET "
+             "firm = excluded.firm, firm_cc = excluded.firm_cc, firm_country = excluded.firm_country, role = excluded.role, reason = excluded.reason, "
+             "currency = excluded.currency, amount = excluded.amount, org = excluded.org WHERE award_bids.firm IS NOT excluded.firm OR award_bids.role IS NOT excluded.role;")
     leads = {}
     for a, bs in sorted(parsed, key=lambda x: x[0]["day"]):  # newest bid last, so it wins
         for b in bs:
@@ -489,8 +519,9 @@ def write(db, parsed, added):
              f"source_url = CASE WHEN {newer} THEN excluded.source_url ELSE leads.source_url END, "
              f"email = CASE WHEN {fill} THEN excluded.email ELSE leads.email END, "
              f"status = CASE WHEN {fill} AND leads.status = 'no_email' THEN 'new' ELSE leads.status END, "
+             f"name = CASE WHEN leads.status IN ('new', 'no_email') THEN excluded.name ELSE leads.name END, "
              f"updated_at = excluded.updated_at "
-             f"WHERE leads.source = 'wb_award' AND json_valid(leads.note) AND ({newer} OR {fill});")
+             f"WHERE leads.source = 'wb_award' AND json_valid(leads.note) AND ({newer} OR {fill} OR (leads.name != excluded.name AND leads.status IN ('new', 'no_email')));")
     return n, len(bids), len(rows)
 
 
