@@ -134,7 +134,7 @@ class Compose(unittest.TestCase):
         self.assertTrue(p.fit("word " * 100, 50).endswith("…"))
 
     def test_bluesky_never_cuts_mid_sentence_when_whole_sentences_fit(self):
-        it = {"id": "x", "headline": "A headline of sixty characters, more or less, for the test", "url": "https://deskos.deskos.workers.dev/tenders", "title": "t",
+        it = {"id": "x", "headline": "A headline of sixty characters, more or less, for the test", "url": "https://deskos.whop.site/tenders", "title": "t",
               "body": "DeskOS now reads 13 public tender sources once a day: the World Bank, UN agencies, the EBRD, the EU's TED and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia. Over 7,600 open notices today."}
         t = p.item_texts(it)["bsky"]["text"]
         self.assertIn("New Zealand and Colombia.", t)
@@ -333,7 +333,7 @@ class NewRails(unittest.TestCase):
         ob = db.outbox[0]
         self.assertEqual(ob["to"], "me.secret@blogger.com")
         self.assertRegex(ob["subject"], r"^Open public tenders in (Kenya|South Africa) today \(\d+ \w+ 20\d\d\): 709 tenders from ")
-        self.assertIn('<img src="https://deskos.deskos.workers.dev/m/daily-', ob["body"])
+        self.assertIn('<img src="https://deskos.whop.site/m/daily-', ob["body"])
         for h in ("Key facts", "closing soonest", "What is being bought", "within 30 days", "Who is buying", "How to use this list", "Frequently asked questions"):
             self.assertIn(h, ob["body"])
         words = len(__import__("re").sub(r"<[^>]+>", " ", ob["body"]).split())

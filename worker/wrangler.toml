@@ -27,7 +27,7 @@ enabled = true
 head_sampling_rate = 1
 
 [vars]
-PUBLIC_URL = "https://deskos.deskos.workers.dev"
+PUBLIC_URL = "https://deskos.whop.site"
 # owner 2026-11-04: two personal Gmail boxes (gm1 + gm2). The ramp in outreach.js (10/25/50 a day, T1+T2+T3) is the
 # binding cap; per-box cold caps only stop one box carrying it all.
 MAILBOXES = '[{"id":"gm1","host":"smtp.gmail.com","fromName":"DeskOS","cold":30,"transactional":40,"hourly":10},{"id":"gm2","host":"smtp.gmail.com","fromName":"DeskOS","cold":30,"transactional":20,"hourly":8}]'

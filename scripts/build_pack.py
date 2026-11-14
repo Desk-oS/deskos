@@ -26,7 +26,7 @@ HEAD_FILL = PatternFill("solid", fgColor="12355B")
 INPUT_FILL = PatternFill("solid", fgColor="FFF7D6")
 OUT_FILL = PatternFill("solid", fgColor="E3F2E8")
 WRAP = Alignment(wrap_text=True, vertical="top")
-NOTE = "Planning aid from DeskOS (https://deskos.deskos.workers.dev). Always follow the forms and rules in the tender documents you are answering."
+NOTE = "Planning aid from DeskOS (https://deskos.whop.site). Always follow the forms and rules in the tender documents you are answering."
 
 
 def header(ws, row, cols):

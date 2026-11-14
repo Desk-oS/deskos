@@ -120,5 +120,5 @@ export function clientIp(request) {
 }
 
 export function publicUrl(env) {
-  return String(env.PUBLIC_URL || "https://deskos.deskos.workers.dev").replace(/\/+$/, "");
+  return String(env.PUBLIC_URL || "https://deskos.whop.site").replace(/\/+$/, "");
 }
