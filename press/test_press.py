@@ -306,7 +306,7 @@ class NewRails(unittest.TestCase):
         pin = sent[0]["metadata"]["pinterest"]
         self.assertEqual(pin["boardServiceId"], "1121959394610546924")
         self.assertEqual((pin["title"], pin["url"]), ("Open tenders in Kenya", f"{p.SITE}/tenders/ke"))
-        self.assertRegex(sent[0]["assets"][0]["image"]["url"], r"^https://deskos\.deskos\.workers\.dev/(m/daily-x-pin-[0-9a-f]{8}|press/card-pin)\.png$")
+        self.assertRegex(sent[0]["assets"][0]["image"]["url"], r"^https://deskos\.whop\.site/(m/daily-x-pin-[0-9a-f]{8}|press/card-pin)\.png$")
         for n in (1, 2, 3):  # the cards the pins point at ship with the Worker
             self.assertTrue((Path(__file__).resolve().parent.parent / "worker" / "assets" / "press" / f"pin-{n}.png").is_file())
 
