@@ -205,7 +205,7 @@ export async function worldBankRegion(env, region, opts = {}) {
   const url = `${WB}?format=json&rows=100&srt=noticedate&order=desc&fl=${FIELDS}&project_ctry_code=${codes}`;
   let list = [];
   try {
-    const r = await (opts.fetch || fetch)(url, { headers: { "User-Agent": "DeskOS/1.2 (+https://deskos.whop.site)" }, cf: { cacheTtl: 3600 } });
+    const r = await (opts.fetch || fetch)(url, { headers: { "User-Agent": "DeskOS/1.2 (+https://deskos.bidfold.workers.dev)" }, cf: { cacheTtl: 3600 } });
     if (!r.ok) throw new Error(`World Bank API HTTP ${r.status}`);
     const d = await r.json();
     const day = today();

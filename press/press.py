@@ -56,8 +56,8 @@ import html as _html  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import native  # noqa: E402  press v3: one story, written natively per platform (playbook/PRESS-V3.md)
 
-SITE = os.getenv("DESKOS_SITE_URL", "https://deskos.whop.site").rstrip("/")
-UA = "DeskOS-press/1.0 (+https://deskos.whop.site)"
+SITE = os.getenv("DESKOS_SITE_URL", "https://deskos.bidfold.workers.dev").rstrip("/")
+UA = "DeskOS-press/1.0 (+https://deskos.bidfold.workers.dev)"
 NOSTR_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://nostr.mom", "wss://relay.snort.social"]
 SHORT = {s["id"]: s["short"] for s in hv.SOURCES}
 CNAME = {c["cc"]: c["name"] for c in hv.COUNTRIES} if isinstance(hv.COUNTRIES, list) else {k: (v.get("name") if isinstance(v, dict) else v) for k, v in hv.COUNTRIES.items()}

@@ -21,7 +21,7 @@ async function call(provider, key, prompt, opts = {}) {
   } else {
     const url = provider === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions";
     const headers = { "Content-Type": "application/json", Authorization: `Bearer ${key}` };
-    if (provider === "openrouter") { headers["HTTP-Referer"] = "https://deskos.whop.site"; headers["X-Title"] = "DeskOS"; }
+    if (provider === "openrouter") { headers["HTTP-Referer"] = "https://deskos.bidfold.workers.dev"; headers["X-Title"] = "DeskOS"; }
     r = await fetcher(url, { method: "POST", headers, body: JSON.stringify({ model: p.model, temperature: 0.2, max_tokens: opts.maxTokens || 1500, messages: [{ role: "user", content: prompt }] }) });
   }
   const raw = await r.text();

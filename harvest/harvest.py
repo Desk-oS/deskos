@@ -37,7 +37,7 @@ SRC = ROOT / "worker" / "src"
 SOURCES = json.loads((SRC / "sources.json").read_text(encoding="utf-8"))
 COUNTRIES = json.loads((SRC / "countries.json").read_text(encoding="utf-8"))
 D1_DB = os.getenv("DESKOS_D1_ID", "7a5aa3d0-2dc3-43a3-bf51-aa030f187caf")
-UA_BOT = "DeskOS/1.2 (+https://deskos.whop.site/sources)"
+UA_BOT = "DeskOS/1.2 (+https://deskos.bidfold.workers.dev/sources)"
 UA_WEB = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36 DeskOS/1.2"
 TIMEOUT = 60
 SLOW_BUDGET = 150  # seconds a slow national portal may take before we keep what arrived

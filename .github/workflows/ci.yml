@@ -51,4 +51,4 @@ jobs:
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
           sleep 5
-          curl -fsS https://deskos.whop.site/health
+          curl -fsS https://deskos.bidfold.workers.dev/health
