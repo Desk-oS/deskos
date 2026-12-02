@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Build the three DeskOS Excel workbooks from worker/src/calculators.json.
+"""Build the three Bidfold Excel workbooks from worker/src/calculators.json.
 
 Every calculator becomes a block of labelled input cells plus output cells whose formulas reference
 those inputs directly (no named ranges, so nothing shows #NAME? in Excel, LibreOffice or Numbers).
-Output: worker/assets/files/DeskOS-<pillar>-workbook.xlsx (served as static files).
+Output: worker/assets/files/Bidfold-<pillar>-workbook.xlsx (served as static files).
 Run:  python3 scripts/build_workbooks.py
 """
 import json
@@ -61,12 +61,12 @@ def build(pillar):
     readme = wb.active
     readme.title = "Read me"
     lines = [
-        f"DeskOS · {NAMES[pillar]} · workbook",
+        f"Bidfold · {NAMES[pillar]} · workbook",
         "",
         "What this is: ten working calculators for your trade, plus a signals log and an assets list.",
         "Yellow cells are inputs: type over them. Green cells are results and update automatically.",
         "Percentages are entered as percentages (15% not 0.15). Dates use your spreadsheet's date format.",
-        "The same calculators run in your DeskOS web desk.",
+        "The same calculators run in your Bidfold web desk.",
         "",
         "Honest limits: these are planning estimates using the formula shown next to each result.",
         "Check rates, rules and contract terms for your own jurisdiction before relying on a figure.",
@@ -134,7 +134,7 @@ def build(pillar):
     assets.freeze_panes = "A2"
 
     OUT.mkdir(parents=True, exist_ok=True)
-    path = OUT / f"DeskOS-{pillar}-workbook.xlsx"
+    path = OUT / f"Bidfold-{pillar}-workbook.xlsx"
     wb.save(path)
     return path
 

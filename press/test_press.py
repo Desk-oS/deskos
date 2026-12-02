@@ -135,7 +135,7 @@ class Compose(unittest.TestCase):
 
     def test_bluesky_never_cuts_mid_sentence_when_whole_sentences_fit(self):
         it = {"id": "x", "headline": "A headline of sixty characters, more or less, for the test", "url": "https://deskos.bidfold.workers.dev/tenders", "title": "t",
-              "body": "DeskOS now reads 13 public tender sources once a day: the World Bank, UN agencies, the EBRD, the EU's TED and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia. Over 7,600 open notices today."}
+              "body": "Bidfold now reads 13 public tender sources once a day: the World Bank, UN agencies, the EBRD, the EU's TED and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia. Over 7,600 open notices today."}
         t = p.item_texts(it)["bsky"]["text"]
         self.assertIn("New Zealand and Colombia.", t)
         self.assertNotIn("…", t)
@@ -230,7 +230,7 @@ class Run(unittest.TestCase):
         self.assertNotIn("items", led.get("mastodon", {}))  # it will try again next run
 
     def test_queued_owner_post_goes_first_and_is_marked_posted(self):
-        db = FakeD1(content=[{"item_id": "launch", "headline": "DeskOS reads 13 sources", "body": "Open tenders by country.", "cta_url": f"{p.SITE}/tenders", "status": "queued", "created_at": "2026-11-04"}])
+        db = FakeD1(content=[{"item_id": "launch", "headline": "Bidfold reads 13 sources", "body": "Open tenders by country.", "cta_url": f"{p.SITE}/tenders", "status": "queued", "created_at": "2026-11-04"}])
         rc, out = run(db, ["--live", "--only", "bsky"])
         self.assertIn("item launch (queued)", out)
         self.assertEqual(db.content[0]["status"], "posted")

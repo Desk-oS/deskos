@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DeskOS harvester: reads open public tender notices from every source in worker/src/sources.json,
+"""Bidfold harvester: reads open public tender notices from every source in worker/src/sources.json,
 maps them to one shape, and writes them to the D1 `notices` table. Runs once a day on GitHub Actions
 (.github/workflows/harvest.yml) so the Worker never parses big feeds inside its 10 ms CPU budget.
 
@@ -37,13 +37,13 @@ SRC = ROOT / "worker" / "src"
 SOURCES = json.loads((SRC / "sources.json").read_text(encoding="utf-8"))
 COUNTRIES = json.loads((SRC / "countries.json").read_text(encoding="utf-8"))
 D1_DB = os.getenv("DESKOS_D1_ID", "7a5aa3d0-2dc3-43a3-bf51-aa030f187caf")
-UA_BOT = "DeskOS/1.2 (+https://deskos.bidfold.workers.dev/sources)"
-UA_WEB = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36 DeskOS/1.2"
+UA_BOT = "Bidfold/2.0 (+https://deskos.bidfold.workers.dev/sources)"
+UA_WEB = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 TIMEOUT = 60
 SLOW_BUDGET = 150  # seconds a slow national portal may take before we keep what arrived
 WORKERS = 4  # sources fetched at the same time (each source still pages one request at a time)
 # Most rows any one source may add in a run. TED publishes ~1,100 service and works notices a day;
-# everything else is far below its cap. The caps keep D1 writes inside DeskOS's quota share.
+# everything else is far below its cap. The caps keep D1 writes inside Bidfold's quota share.
 CAPS = {"ted": 1400, "uk_cf": 400, "co_secop": 300, "ungm": 300, "undp": 600, "nz_gets": 500}
 DEFAULT_CAP = 500
 
@@ -61,7 +61,7 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-# Official and agency spellings (UN, World Bank, EBRD) that differ from DeskOS's short names.
+# Official and agency spellings (UN, World Bank, EBRD) that differ from Bidfold's short names.
 ALIASES = {
     "viet nam": "VN", "lao": "LA", "laos": "LA", "lao pdr": "LA", "lao people s democratic republic": "LA",
     "moldova": "MD", "republic moldova": "MD", "tanzania": "TZ", "united republic tanzania": "TZ",
@@ -97,7 +97,7 @@ def _build_name_index():
 
 
 NAME_INDEX = _build_name_index()
-REGION_WORDS = [  # multi-country notices: map the region words to a DeskOS region, cc stays empty
+REGION_WORDS = [  # multi-country notices: map the region words to a Bidfold region, cc stays empty
     (r"middle east|north africa|mena\b|maghreb|gulf", "MENA"),
     (r"sub saharan|africa|sahel|great lakes|horn of", "AFRICA"),
     (r"latin america|caribbean|central america|south america|andean|oecs", "LATAM"),
@@ -341,7 +341,7 @@ def src_ebrd(since):
 
 def src_ted(since):
     # Open notices only, and never more than 4 days back: TED alone holds ~20,000 open service and works
-    # notices (~1,500 open per publication day), more than DeskOS's write share should take in one day.
+    # notices (~1,500 open per publication day), more than Bidfold's write share should take in one day.
     # A daily run looks back 2 days; the one-time backfill takes 4 (~3,500 rows).
     floor = (dt.date.fromisoformat(today()) - dt.timedelta(days=4)).isoformat()
     day = max(since, floor).replace("-", "")
@@ -494,7 +494,7 @@ def src_ke_ppip(since):
             raise
         for n in d.get("data") or []:
             pe = (n.get("pe") or {}).get("name") or ((n.get("created_by") or {}).get("pe") or {}).get("name") or ""
-            # Only public tender fields are kept. The API also returns officers' personal details; DeskOS never stores them.
+            # Only public tender fields are kept. The API also returns officers' personal details; Bidfold never stores them.
             out.append(notice("ke_ppip", n.get("id"), n.get("title"), org=pe, cc="KE", kind=cats.get(n.get("procurement_category_id"), ""),
                               method=n.get("tender_ref") and f"Ref {n['tender_ref']}", deadline=n.get("close_at"), published=n.get("published_at"),
                               url=f"https://tenders.go.ke/tenders/{n.get('id')}", value=ppip_cost(n)))
@@ -538,24 +538,115 @@ def _rss_items(xml):
         yield {k: html.unescape(re.sub(r"^<!\[CDATA\[|\]\]>$", "", g(k).strip())) for k in ("title", "link", "description", "pubDate", "guid")}
 
 
-def src_austender(since):
+def parse_austender_list(page):
     out = []
-    for it in _rss_items(http("https://www.tenders.gov.au/public_data/rss/rss.xml", ua=UA_WEB).decode("utf-8", "replace")):
-        m = re.match(r"([A-Z0-9][\w./-]*):\s*(.*)", it["title"])
-        ref, title = (m.group(1), m.group(2)) if m else ("", it["title"])
-        out.append(notice("austender", it["guid"] or it["link"], title, org="Australian Government", cc="AU", kind="Approach to market",
-                          method=ref and f"Ref {ref}", published=it["pubDate"], url=it["link"]))
+    for card in re.split(r'(?=<p class="lead")', page or "")[1:]:
+        link_m = re.search(r'href="(/(?:Atm|Advert)/Show/[^"]+)"[^>]*>(.*?)</a>', card, re.S | re.I)
+        if not link_m:
+            continue
+        url = "https://www.tenders.gov.au" + html.unescape(link_m.group(1)).strip()
+        ref = strip_tags(link_m.group(2))
+        title = strip_tags((re.search(r'<p class="lead"[^>]*>(.*?)</p>', card, re.S | re.I) or [None, ""])[1])
+        field = lambda lab: strip_tags((re.search(rf"<span>\s*{lab}\s*</span>\s*<div[^>]*>(.*?)</div>", card, re.S | re.I) or [None, ""])[1])
+        close_raw = re.sub(r"\(.*?\)", " ", field(r"Close Date\s*(?:&amp;|&)\s*Time:"))
+        org = field("Agency:") or "Australian Government"
+        kind = field("Category:") or "Approach to market"
+        out.append(notice("austender", url, title or ref, org=org, cc="AU", kind=kind,
+                          method=ref and f"Ref {ref}", deadline=close_raw, url=url))
+    return out
+
+
+def src_austender(since):
+    by_url = {}
+    try:
+        for it in _rss_items(http("https://www.tenders.gov.au/public_data/rss/rss.xml", ua=UA_WEB).decode("utf-8", "replace")):
+            m = re.match(r"([A-Z0-9][\w./-]*):\s*(.*)", it["title"])
+            ref, title = (m.group(1), m.group(2)) if m else ("", it["title"])
+            u = it["link"] or it["guid"]
+            by_url[u] = notice("austender", it["guid"] or u, title, org="Australian Government", cc="AU", kind="Approach to market",
+                               method=ref and f"Ref {ref}", published=it["pubDate"], url=u)
+    except Exception:
+        pass
+    for page_no in range(1, 12):
+        u = "https://www.tenders.gov.au/Atm/List" + (f"?Page={page_no}" if page_no > 1 else "")
+        try:
+            raw = http(u, ua=UA_WEB, headers={"Accept": "text/html"}).decode("utf-8", "replace")
+        except Exception:
+            break
+        cards = parse_austender_list(raw)
+        if not cards:
+            break
+        for c in cards:
+            prev = by_url.get(c["url"])
+            if prev:
+                prev["deadline"] = c["deadline"] or prev["deadline"]
+                if c["org"] and c["org"] != "Australian Government":
+                    prev["org"] = c["org"]
+                if c["kind"] and c["kind"] != "Approach to market":
+                    prev["kind"] = c["kind"]
+            else:
+                by_url[c["url"]] = c
+        if f"Page={page_no + 1}" not in raw and f"page={page_no + 1}" not in raw:
+            break
+    if not by_url:
+        raise RuntimeError("AusTender returned neither RSS nor ATM list")
+    return list(by_url.values())
+
+
+def parse_nz_gets_html(page):
+    out = []
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", page or "", re.S | re.I):
+        if "ExternalTenderDetails.htm" not in row:
+            continue
+        cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)
+        if len(cells) < 6:
+            continue
+        href_m = re.search(r'href="([^"]*ExternalTenderDetails\.htm\?id=([^"&]+)[^"]*)"', cells[0], re.I)
+        if not href_m:
+            continue
+        rel = html.unescape(href_m.group(1)).lstrip("/")
+        rid = strip_tags(cells[0]) or href_m.group(2)
+        ref = strip_tags(cells[1])
+        if ref == "[None]":
+            ref = ""
+        title = strip_tags(cells[2])
+        abbr_m = re.search(r'title="([^"]+)"', cells[3], re.I)
+        kind = html.unescape(abbr_m.group(1)).strip() if abbr_m else (strip_tags(cells[3]) or "Tender")
+        close_raw = re.sub(r"\(.*?\)", " ", strip_tags(cells[4]))
+        org = strip_tags(cells[5])
+        method = f"Ref {ref}" if ref else f"RFx {rid}"
+        out.append(notice("nz_gets", rid, title, org=org, cc="NZ", kind=kind, method=method,
+                          deadline=close_raw, url=f"https://www.gets.govt.nz/{rel}"))
     return out
 
 
 def src_nz_gets(since):
-    out = []
-    for it in _rss_items(http("https://www.gets.govt.nz/ExternalRSSFeed.htm", ua=UA_WEB).decode("utf-8", "replace")):
-        desc = it["description"]
-        field = lambda lab: strip_tags((re.search(rf"{lab}:\s*(?:</b>)?\s*</td>\s*<td[^>]*>(.*?)</td>", desc, re.S | re.I) or [None, ""])[1])
-        rid = field("RFx ID") or it["link"].rsplit("=", 1)[-1]
-        out.append(notice("nz_gets", rid, it["title"], org=field("Organisation"), cc="NZ", kind="Tender", method=f"RFx {rid}",
-                          deadline=field("Close date"), published=field("Open date") or it["pubDate"], url=it["link"].replace("govt.nz//", "govt.nz/")))
+    cj = CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+    out, seen = [], set()
+    t0 = time.time()
+    for page_no in range(1, 12):
+        if time.time() - t0 > SLOW_BUDGET and out:
+            break
+        u = "https://www.gets.govt.nz/ExternalIndex.htm" + (f"?page={page_no}&orderBy=date" if page_no > 1 else "")
+        raw = http(u, ua=UA_WEB, opener=opener, headers={"Accept": "text/html,application/xhtml+xml,*/*"}).decode("utf-8", "replace")
+        if "<rss" in raw[:300].lower():
+            for it in _rss_items(raw):
+                desc = it["description"]
+                field = lambda lab: strip_tags((re.search(rf"{lab}:\s*(?:</b>)?\s*</td>\s*<td[^>]*>(.*?)</td>", desc, re.S | re.I) or [None, ""])[1])
+                rid = field("RFx ID") or it["link"].rsplit("=", 1)[-1]
+                out.append(notice("nz_gets", rid, it["title"], org=field("Organisation"), cc="NZ", kind="Tender", method=f"RFx {rid}",
+                                  deadline=field("Close date"), published=field("Open date") or it["pubDate"], url=it["link"].replace("govt.nz//", "govt.nz/")))
+            return out
+        rows = parse_nz_gets_html(raw)
+        if not rows:
+            break
+        for r in rows:
+            if r["ext_id"] not in seen:
+                seen.add(r["ext_id"])
+                out.append(r)
+        if f"page={page_no + 1}" not in raw:
+            break
     return out
 
 

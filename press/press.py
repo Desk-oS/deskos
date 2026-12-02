@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DeskOS press: one honest post a day on the company's own accounts.
+"""Bidfold press: one honest post a day on the company's own accounts.
 
 Runs after the daily tender harvest (.github/workflows/harvest.yml), so every number in a post is the real count
 that was just written to D1. What it posts, in order:
@@ -12,9 +12,9 @@ Rails (each switches itself on when its secret exists and stays silent until the
   bsky       DESKOS_BSKY_ID + DESKOS_BSKY_PASS (app password)
   mastodon   DESKOS_MASTODON_TOKEN (+ DESKOS_MASTODON_INSTANCE, default https://mastodon.social)
   nostr      DESKOS_NOSTR_NSEC (nsec1... or hex)
-  discord    DESKOS_DISCORD_WEBHOOK (the DeskOS server's channel webhook)
+  discord    DESKOS_DISCORD_WEBHOOK (the Bidfold server's channel webhook)
   facebook   DESKOS_BUFFER_KEY (Buffer API key; the Facebook Page connected in that Buffer account)
-  pinterest  DESKOS_BUFFER_KEY; board DESKOS_PINBOARD (default: the "Tender Intelligence" board), image: the DeskOS
+  pinterest  DESKOS_BUFFER_KEY; board DESKOS_PINBOARD (default: the "Tender Intelligence" board), image: the Bidfold
              pin cards served at /press/pin-<n>.png (press/make_cards.py), or DESKOS_PIN_IMAGE
   blogger    DESKOS_BLOGGER_EMAIL (the blog's post-by-email address; it is the secret): the press queues an HTML post in
              the D1 outbox and the Worker's Gmail lane mails it within 20 minutes. Subject = title, body = post. Our own blog.
@@ -57,12 +57,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import native  # noqa: E402  press v3: one story, written natively per platform (playbook/PRESS-V3.md)
 
 SITE = os.getenv("DESKOS_SITE_URL", "https://deskos.bidfold.workers.dev").rstrip("/")
-UA = "DeskOS-press/1.0 (+https://deskos.bidfold.workers.dev)"
+UA = "Bidfold-press/1.0 (+https://deskos.bidfold.workers.dev)"
 NOSTR_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://nostr.mom", "wss://relay.snort.social"]
 SHORT = {s["id"]: s["short"] for s in hv.SOURCES}
 CNAME = {c["cc"]: c["name"] for c in hv.COUNTRIES} if isinstance(hv.COUNTRIES, list) else {k: (v.get("name") if isinstance(v, dict) else v) for k, v in hv.COUNTRIES.items()}
 
-# Rails DeskOS can publish to by API, and why the others wait (shown in the console).
+# Rails Bidfold can publish to by API, and why the others wait (shown in the console).
 LIVE_RAILS = ["bsky", "mastodon", "nostr", "discord", "facebook", "pinterest", "blogger", "tumblr", "linkedin"]
 WAITING = {
     "devto": "needs a DEV API key (Settings, Extensions, DEV Community API Keys)",
@@ -77,7 +77,7 @@ WAITING = {
     "tiktok": "video only; not connected",
     "gbp": "not connected",
 }
-LABELS = {"bsky": "Bluesky", "mastodon": "Mastodon", "nostr": "Nostr", "discord": "Discord (DeskOS server)", "facebook": "Facebook page",
+LABELS = {"bsky": "Bluesky", "mastodon": "Mastodon", "nostr": "Nostr", "discord": "Discord (Bidfold server)", "facebook": "Facebook page",
           "pinterest": "Pinterest", "tumblr": "Tumblr", "devto": "DEV Community", "reddit": "Reddit", "medium": "Medium", "quora": "Quora",
           "itch": "itch.io", "blogger": "Blogger (desk-os.blogspot.com)", "linkedin": "LinkedIn (via Buffer)"}
 DEFAULT_PER_WEEK = {"bsky": 7, "mastodon": 7, "nostr": 7, "discord": 7, "facebook": 5, "pinterest": 3, "blogger": 3, "tumblr": 5, "linkedin": 3}
@@ -423,7 +423,7 @@ def pub_discord(item, text):
     embed = {"title": (item.get("seo_title") or item["title"])[:256], "url": item["url"], "description": fit(item.get("seo_desc") or item["body"], 400), "color": 0x60A5FA}
     if img["url"]:
         embed["image"] = {"url": img["url"]}
-    s, d = http("POST", url + ("&" if "?" in url else "?") + "wait=true", data={"username": "DeskOS", "content": text, "embeds": [embed], "allowed_mentions": {"parse": []}})
+    s, d = http("POST", url + ("&" if "?" in url else "?") + "wait=true", data={"username": "Bidfold", "content": text, "embeds": [embed], "allowed_mentions": {"parse": []}})
     d = ok_or_raise(s, d, "webhook")
     return f"discord message {d.get('id', '')}"
 
@@ -571,7 +571,7 @@ def pub_linkedin(item, text):
     try:
         ch = buffer_channel("linkedin")
     except RailError as e:
-        raise WaitingError("LinkedIn is not connected in Buffer yet: connect the DeskOS LinkedIn page in Buffer; it posts on the next run") from e
+        raise WaitingError("LinkedIn is not connected in Buffer yet: connect the Bidfold LinkedIn page in Buffer; it posts on the next run") from e
     img = media(item, "wide")
     return buffer_post({"channelId": ch["id"], "text": p["text"], "mode": "shareNow", "schedulingType": "automatic",
                         "assets": [{"image": {"url": img["url"], "metadata": {"altText": (p.get("alt") or img["alt"])[:1000]}}}]})
@@ -651,7 +651,7 @@ def media(item: dict, shape: str) -> dict:
         print(f"  media      {shape} fell back to the brand card: {type(e).__name__}: {str(e)[:120]}", flush=True)
         fb = ASSETS / f"card-{shape}.png"
         out.update(png=fb.read_bytes() if fb.is_file() else out["png"], url=f"{SITE}/press/card-{shape}.png",
-                   alt=out["alt"] or f"DeskOS: {item['title']}", src="fallback")
+                   alt=out["alt"] or f"Bidfold: {item['title']}", src="fallback")
     cache[shape] = out
     return out
 
@@ -664,7 +664,7 @@ def long_html(item, img: dict | None = None) -> str:
         out.append(f'<p><img src="{E(img["url"], quote=True)}" alt="{E(img["alt"], quote=True)}" width="{img["w"]}" height="{img["h"]}" style="max-width:100%;height:auto"></p>')
     if f:
         c, date_h = f["country"], human_date(item["day"])
-        out.append(f"<p><b>As of {date_h}, DeskOS lists {f['total']:,} open public tender{'s' if f['total'] != 1 else ''} in {E(c)}</b>, "
+        out.append(f"<p><b>As of {date_h}, Bidfold lists {f['total']:,} open public tender{'s' if f['total'] != 1 else ''} in {E(c)}</b>, "
                    f"from {E(f['srcs'])}. " + (f"The earliest closes on {human_date(f['soonest'][0]['deadline'])}; " if f["soonest"] else "")
                    + (f"{f['within7']} close within the next 7 days and {f['within30']} within 30 days. " if f["within30"] else "")
                    + "Every notice links to the original publication, and the full list is free to read with no sign-up.</p>")
@@ -696,21 +696,21 @@ def long_html(item, img: dict | None = None) -> str:
                    "<li>Register on the buyer's portal early. Some portals take days to approve a new supplier.</li>"
                    "<li>Ask clarification questions before the question deadline; answers are usually shared with every bidder.</li></ol>")
         faq = [(f"How many public tenders are open in {c} today?", f"{f['total']:,} on {date_h}, from {f['srcs']}. The list updates every morning (UTC)."),
-               ("Where do these tenders come from?", "From public sources only: the World Bank, UN agencies (UNGM and UNDP), the EBRD, the EU's TED, and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia. DeskOS links each notice to the original."),
+               ("Where do these tenders come from?", "From public sources only: the World Bank, UN agencies (UNGM and UNDP), the EBRD, the EU's TED, and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia. Bidfold links each notice to the original."),
                ("Is the list free?", "Yes. The country pages are free to read with no sign-up."),
-               ("Can I bid through DeskOS?", "No. Bids go to the buyer, through the original notice or portal. DeskOS finds and organises the notices.")]
+               ("Can I bid through Bidfold?", "No. Bids go to the buyer, through the original notice or portal. Bidfold finds and organises the notices.")]
     else:
         out += [f"<h2>{E(item['headline'])}</h2>"] if item.get("headline") else []
         out += [f"<p>{E(p)}</p>" for p in re.split(r"\n\s*\n", item["body"].strip()) if p.strip()]
         faq = [("Where do the tenders come from?", "From public sources only: the World Bank, UN agencies (UNGM and UNDP), the EBRD, the EU's TED, and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia."),
                ("How often is it updated?", "Every morning (UTC). Closed notices drop off on their deadline."),
                ("Is it free?", "Yes. The tender pages are free to read with no sign-up."),
-               ("Can I bid through DeskOS?", "No. Bids go to the buyer, through the original notice. DeskOS finds and organises the notices.")]
+               ("Can I bid through Bidfold?", "No. Bids go to the buyer, through the original notice. Bidfold finds and organises the notices.")]
     out.append(f'<p><b>The full list, soonest deadline first:</b> <a href="{E(item["url"], quote=True)}">{E(item["url"])}</a></p>')
     out.append("<h2>Frequently asked questions</h2>")
     for q_, a_ in faq:
         out.append(f"<h3>{E(q_)}</h3><p>{E(a_)}</p>")
-    out.append('<p><i>About DeskOS: tender intelligence for firms that bid on public work. DeskOS reads 13 public procurement sources every '
+    out.append('<p><i>About Bidfold: tender intelligence for firms that bid on public work. Bidfold reads 13 public procurement sources every '
                f'morning and keeps one calm list per country. <a href="{SITE}/tenders">Browse open tenders by country</a>.</i></p>')
     return "\n".join(out)
 
@@ -760,7 +760,7 @@ def pub_tumblr(item, text):
 PUBLISH = {"bsky": pub_bsky, "mastodon": pub_mastodon, "nostr": pub_nostr, "discord": pub_discord, "facebook": pub_facebook, "pinterest": pub_pinterest,
            "blogger": pub_blogger, "tumblr": pub_tumblr, "linkedin": pub_linkedin}
 HANDLES = {"bsky": lambda: "@" + env("DESKOS_BSKY_ID"), "mastodon": lambda: "@deskos@" + urllib.parse.urlparse(env("DESKOS_MASTODON_INSTANCE", "https://mastodon.social")).netloc,
-           "nostr": lambda: "npub (DESKOS_NOSTR_NSEC)", "discord": lambda: "DeskOS server webhook", "facebook": lambda: "via Buffer", "pinterest": lambda: "deskos0871 via Buffer",
+           "nostr": lambda: "npub (DESKOS_NOSTR_NSEC)", "discord": lambda: "Bidfold server webhook", "facebook": lambda: "via Buffer", "pinterest": lambda: "deskos0871 via Buffer",
            "blogger": lambda: "desk-os.blogspot.com (post-by-email)", "tumblr": lambda: "desk-os.tumblr.com", "linkedin": lambda: "via Buffer"}
 
 

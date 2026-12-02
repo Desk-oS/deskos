@@ -1,7 +1,7 @@
 // Award Radar: who won public contracts in Southern and East Africa, at what price, against how many bidders,
 // and the published reasons other bids were set aside. Source: World Bank Contract Award notices, read daily by
 // harvest/awards.py into `awards` and `award_bids`. Public pages name winners only (as the notices do on their
-// first line); firms that lost are never named on DeskOS pages.
+// first line); firms that lost are never named on Bidfold pages.
 import { layout } from "./pages.js";
 import { clip, esc } from "./lib.js";
 import { SOURCE_COUNT } from "./catalog.js";
@@ -79,7 +79,7 @@ export const COMPARE = [
 
 export function compareTable(opts = {}) {
   const rows = COMPARE.map((r, i) => `<tr><th scope="row">${esc(r[0])}</th><td${i ? ' class="win"' : ""}>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[3])}</td></tr>`).join("");
-  return `<div class="card" style="overflow-x:auto"><table class="compare"><thead><tr><th></th><th>DeskOS</th><th>Jorpex</th><th>Devex Pro Funding</th></tr></thead><tbody>${rows}</tbody></table>
+  return `<div class="card" style="overflow-x:auto"><table class="compare"><thead><tr><th></th><th>Bidfold</th><th>Jorpex</th><th>Devex Pro Funding</th></tr></thead><tbody>${rows}</tbody></table>
 <p class="small muted">Their prices and features as listed on their own pricing pages on ${COMPARE_DATE} (${COMPARE_SOURCES.map(([n, u]) => `<a href="${u}" rel="noopener nofollow">${esc(n)}</a>`).join(", ")}). "Not listed" means their public plan pages do not list it. If that changes, tell us and we correct this table the same day.${opts.more === false ? "" : ' <a href="/compare">Full comparison</a>.'}</p></div>`;
 }
 
@@ -95,14 +95,14 @@ export function awardsIndex(s) {
   return layout("Award Radar: who wins public contracts in Southern and East Africa, and why the others lose", `
 <section class="hero"><h1>Somebody always knows what the winning price was. Now it can be you.</h1>
 <p class="lead">Every contract the World Bank finances ends with a public award notice: who won, at what price, how many firms bid, and why the others were set aside. Award Radar reads every one of them for ${s.countries} countries each morning and puts them in plain tables, so a small firm can bid with the same knowledge as the big ones.</p>
-<p><a class="btn" href="/start?desk=tender_esg">Get a free desk</a> <a class="btn alt" href="/compare">How DeskOS compares</a></p></section>
+<p><a class="btn" href="/start?desk=tender_esg">Get a free desk</a> <a class="btn alt" href="/compare">How Bidfold compares</a></p></section>
 ${statCards(s)}
 <h2>Pick a country</h2><div class="grid">${list}</div>
 <h2>What these numbers mean for your next bid</h2><div class="card small">
 <p><b>Many bids never reach the price comparison.</b> ${s.admin_pct}% of the bids set aside in the last year fell on paperwork: eligibility, missing or unsigned documents, late submission, bid security. Bid Check reviews your pack against the tender's own requirements before you submit.</p>
 <p><b>The rest is the technical score.</b> ${s.tech_pct}% missed the minimum technical score. Key experts' CVs in the funder's format and a methodology that answers the terms of reference carry most of those points.</p>
 <p><b>Foreign winners need local partners.</b> ${s.foreign_wins} awards in the year went to firms from outside the region. Those are your teaming and subcontracting conversations.</p>
-<p class="muted">Source: World Bank Contract Award notices (public), counted by DeskOS on ${esc(s.day)}. Losing firms are never named on DeskOS pages.</p></div>`,
+<p class="muted">Source: World Bank Contract Award notices (public), counted by Bidfold on ${esc(s.day)}. Losing firms are never named on Bidfold pages.</p></div>`,
   { description: `Who won World Bank-financed contracts in Kenya, Uganda, Tanzania, Zambia and ${s.countries - 4} more countries, at what price, against how many bidders, and why other bids were rejected. Updated every morning.` });
 }
 
@@ -118,14 +118,14 @@ export function awardsCountry(cc, sum, rows, s) {
 <h2>Latest awards</h2>${table}
 <p class="small muted">Pro desks see a full year, search by sector, and get the price range of every evaluated bid. <a href="/#plans">Plans</a></p>
 ${foreign}
-<p class="small muted">Source: World Bank Contract Award notices, each linked to the original. Losing firms are never named on DeskOS pages. Counted ${esc(s.day)}.</p>`,
+<p class="small muted">Source: World Bank Contract Award notices, each linked to the original. Losing firms are never named on Bidfold pages. Counted ${esc(s.day)}.</p>`,
   { description: `World Bank-financed contract awards in ${n}: who won, signed prices, number of bidders and foreign winners for subcontracting, updated every morning.` });
 }
 
 export function comparePage(s) {
-  return layout("DeskOS vs Jorpex vs Devex: tender intelligence for small African firms", `
-<section class="hero"><h1>Most tender services sell you the tender. DeskOS helps you win it.</h1>
-<p class="lead">Jorpex and Devex are good at finding opportunities, and Devex adds news and award data. But for small firms, finding is rarely where the bid is lost. In the last 12 months, ${s.no_win.toLocaleString("en-US")} of the ${s.firms.toLocaleString("en-US")} local firms named in World Bank award notices across Southern and East Africa won nothing, and ${s.admin_pct}% of the bids set aside fell on paperwork. DeskOS is built for that part of the job, at a price a small firm does not have to think twice about.</p>
+  return layout("Bidfold vs Jorpex vs Devex: tender intelligence for small African firms", `
+<section class="hero"><h1>Most tender services sell you the tender. Bidfold helps you win it.</h1>
+<p class="lead">Jorpex and Devex are good at finding opportunities, and Devex adds news and award data. But for small firms, finding is rarely where the bid is lost. In the last 12 months, ${s.no_win.toLocaleString("en-US")} of the ${s.firms.toLocaleString("en-US")} local firms named in World Bank award notices across Southern and East Africa won nothing, and ${s.admin_pct}% of the bids set aside fell on paperwork. Bidfold is built for that part of the job, at a price a small firm does not have to think twice about.</p>
 <p><a class="btn" href="/start?desk=tender_esg">Start free, no card</a> <a class="btn alt" href="/awards">See Award Radar</a></p></section>
 ${compareTable({ more: false })}
 <h2>Five things small firms need that tender alerts do not give them</h2><div class="grid">
@@ -134,5 +134,5 @@ ${compareTable({ more: false })}
 <div class="card"><h3>3. What it costs to bid</h3><p class="small">Bid security, tender fee and reserved status on the notice itself where the portal publishes them, so you know before you start whether you can carry it.</p></div>
 <div class="card"><h3>4. Reserved tenders and teaming</h3><p class="small">Kenya's AGPO tenders on one keyword, and the foreign firms that just won in your country, who need local partners.</p></div>
 <div class="card"><h3>5. A better technical score</h3><p class="small">${s.tech_pct}% missed the minimum technical score. Bid Check also reviews key-expert CVs against the funder's format and your methodology against the terms of reference.</p></div></div>`,
-  { description: "DeskOS compared with Jorpex and Devex Pro Funding: price, award intelligence, rejection reasons, cost to bid, reserved tenders, and hands-on bid checks." });
+  { description: "Bidfold compared with Jorpex and Devex Pro Funding: price, award intelligence, rejection reasons, cost to bid, reserved tenders, and hands-on bid checks." });
 }

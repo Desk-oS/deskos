@@ -1,13 +1,13 @@
-// DeskOS Worker: public site, buyer desks, owner console, Whop webhook, daily cycle and mail drain.
+// Bidfold Worker: public site, buyer desks, owner console, Whop webhook, daily cycle and mail drain.
 // Honest by construction: the only automatic signals are real open tenders from public sources (harvest/harvest.py); AI scoring only runs on
 // the buyer's own key; leads come from public OpenStreetMap listings.
-import { AI_PROVIDERS, DESKS, FEED, PRODUCTS, REGIONS, SIGNAL_LIMIT, SOURCES, VERSION, countryName, regionOf, sourceShort } from "./catalog.js";
+import { AI_PROVIDERS, ALL_IN_ONE, BRAND, DESKS, FEED, PLANS, PRODUCTS, REGIONS, SELLABLE, SIGNAL_LIMIT, SOURCES, VERSION, can, countryName, regionOf, sourceShort } from "./catalog.js";
 import { makeCalc } from "./calc.js";
-import { consoleApp, deskApp, siteApp } from "./client.js";
+import { calcApp, consoleApp, deskApp, siteApp } from "./client.js";
 import { AiError, scoreSignals, testKey } from "./ai.js";
-import { cleanRegions, cleanSources, countryNotices, deliverAll, deliverOne, harvestCounts, harvestState, regionNotices, unitRegions, unitSources } from "./feeds.js";
+import { BYOK_SOURCES, cleanRegions, cleanSources, countryNotices, deliverAll, deliverByok, deliverOne, harvestCounts, harvestState, regionNotices, removeUnitSourceKey, saveUnitSourceKey, testByokKey, unitRegions, unitSourceKeys, unitSources } from "./feeds.js";
 import { guideBlocks, guideTitle } from "./guides.js";
-import { hunt, huntPairs } from "./hunt.js";
+import { hunt, huntPairs, replenish } from "./hunt.js";
 import {
   audit, clientIp, clip, deskKey, getCookie, hmacHex, html, isEmail, json, maskKey, meterAdd, meterGet, meterTake,
   nowIso, openSecret, publicUrl, safeEqual, sealSecret, setCookie, signLicence, text, today, verifyLicence,
@@ -15,7 +15,7 @@ import {
 import * as mail from "./mail.js";
 import { checkReplies, firstTouch, mailOpts, queueFirstTouches, sendDeskLink, unsubscribeUrl } from "./outreach.js";
 import {
-  FAVICON_SVG, adminLoginPage, adminShell, deskPage, freePage, guidePage, guidesIndex, landingPage, linkProblemPage, lostPage, messagePage, orderPage, startPage, sourcesPage, tendersCountry, tendersIndex, termsPage,
+  FAVICON_SVG, adminLoginPage, adminShell, calculatorsIndex, calculatorsPage, deskPage, freeHub, freePage, guidePage, guidesIndex, landingPage, linkProblemPage, lostPage, messagePage, orderPage, plansPage, startPage, sourcesPage, tendersCountry, tendersIndex, termsPage,
 } from "./pages.js";
 import { FREE_PAGES } from "./free.js";
 import { AWARD_COUNTRIES, awardStats, awardsCountry, awardsFor, awardsIndex, comparePage, countrySummary, noticeBids } from "./awards.js";
@@ -39,6 +39,7 @@ const STATIC_JS = {
   "/static/site.js": () => `${NAME_SHIM}(${siteApp.toString()})();`,
   "/static/desk.js": () => `${NAME_SHIM}(${deskApp.toString()})((${makeCalc.toString()})());`,
   "/static/console.js": () => `${NAME_SHIM}(${consoleApp.toString()})();`,
+  "/static/calc.js": () => `${NAME_SHIM}(${calcApp.toString()})((${makeCalc.toString()})());`,
 };
 
 // ---------------------------------------------------------------- helpers
@@ -65,6 +66,7 @@ function unitView(u, opts = {}) {
     region: regionOf(u.country_code), regions: unitRegions(u), sources: opts.sources || [], max_regions: (FEED[u.plan] || FEED.free).regions, per_day: (FEED[u.plan] || FEED.free).per_day, city: u.city, plan: u.plan, licence_expires: u.plan === "pro" ? u.licence_expires : "", assets: u.assets, keywords: u.keywords,
     digest_on: Boolean(u.digest_on), ai_provider: u.ai_provider, ai_configured: Boolean(u.ai_key_sealed), ai_key_hint: opts.hint || (u.ai_key_sealed ? "saved" : ""),
     feed: Boolean(DESKS[u.desk] && DESKS[u.desk].feed), suspended: Boolean(u.suspended), last_seen: u.last_seen, created_at: u.created_at,
+    caps: { regions_all: can(u.plan, "regions_all"), sources_choose: can(u.plan, "sources_choose"), awards_year: can(u.plan, "awards_year"), readiness_pack: can(u.plan, "readiness_pack"), digest: can(u.plan, "digest"), byok_sources: can(u.plan, "byok_sources"), source_onboarding: can(u.plan, "source_onboarding") },
   };
 }
 async function signalsOf(env, unitId, limit = 200) {
@@ -118,7 +120,7 @@ async function adminSession(env, request) {
   return safeEqual(m[2], await hmacHex(env.DESKOS_LICENSE_SECRET, `admin|${m[1]}`));
 }
 async function isAdmin(env, request) {
-  const given = request.headers.get("X-DeskOS-Admin-Token") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  const given = request.headers.get("X-Bidfold-Admin-Token") || request.headers.get("X-DeskOS-Admin-Token") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   if (given) return safeEqual(given, env.DESKOS_ADMIN_TOKEN);
   if (!(await adminSession(env, request))) return false;
   return request.method === "GET" || request.headers.get("X-Requested-With") === "deskos-console";
@@ -179,7 +181,7 @@ export async function handleWhop(env, ctx, request, raw) {
     }
   }
   const product = resolveProduct(env, d);
-  if (!product) { await record("", "not a DeskOS plan"); return json({ ok: true, ignored: "plan" }); }
+  if (!product) { await record("", "not a Bidfold plan"); return json({ ok: true, ignored: "plan" }); }
   let unit = null;
   if (meta.unit_id) unit = await env.DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(String(meta.unit_id)).first();
   if (!unit && email) unit = await env.DB.prepare("SELECT * FROM units WHERE email = ? ORDER BY created_at DESC LIMIT 1").bind(email).first();
@@ -239,10 +241,10 @@ export async function handleWhop(env, ctx, request, raw) {
       .bind(`pending_pro:${email}`, JSON.stringify({ expires }), nowIso()).run();
     await record("", "pending: no desk yet");
     if (mail.mailArmed(env)) {
-      await mail.sendNow(env, ctx, { to: email, kind: "licence", ref: "pending", subject: "Thank you for buying DeskOS Pro: one step left", body: [
-        "Hello,", "", "Thank you for buying DeskOS Pro. You are one step away from mornings without the tab-hunting.", "",
+      await mail.sendNow(env, ctx, { to: email, kind: "licence", ref: "pending", subject: "Thank you for buying Bidfold Pro: one step left", body: [
+        "Hello,", "", "Thank you for buying Bidfold Pro. You are one step away from mornings without the tab-hunting.", "",
         `There is no desk for ${email} yet. Create one here with this same email address and it starts on Pro by itself:`, `${publicUrl(env)}/start`, "",
-        "Questions: just reply to this email.", "", "DeskOS"].join("\n") }, mailOpts(env));
+        "Questions: just reply to this email.", "", "Bidfold"].join("\n") }, mailOpts(env));
     }
     return json({ ok: true, pending: true });
   }
@@ -253,10 +255,10 @@ export async function handleWhop(env, ctx, request, raw) {
   const key = await grantPro(env, unit, expires, `whop ${event}`);
   await record(unit.unit_id, "pro until " + expires.slice(0, 10));
   if (mail.mailArmed(env)) {
-    await mail.sendNow(env, ctx, { to: unit.email, kind: "licence", ref: unit.unit_id, subject: "Your DeskOS Pro is active", body: [
-      `Hello ${unit.firm_name} team,`, "", `Thank you for choosing DeskOS Pro. From tomorrow morning, the notices that match your work come to you. Your desk is on Pro until ${expires.slice(0, 10)}; each renewal extends it.`, "",
+    await mail.sendNow(env, ctx, { to: unit.email, kind: "licence", ref: unit.unit_id, subject: "Your Bidfold Pro is active", body: [
+      `Hello ${unit.firm_name} team,`, "", `Thank you for choosing Bidfold Pro. From tomorrow morning, the notices that match your work come to you. Your desk is on Pro until ${expires.slice(0, 10)}; each renewal extends it.`, "",
       `Open your desk: ${await deskLink(env, unit)}`, "", `Licence key (you only need it if the desk did not upgrade by itself; paste it in the Plan tab):`, key, "",
-      "Questions: just reply to this email.", "", "DeskOS"].join("\n") }, mailOpts(env));
+      "Questions: just reply to this email.", "", "Bidfold"].join("\n") }, mailOpts(env));
   }
   return json({ ok: true, unit_id: unit.unit_id, plan: "pro", expires });
 }
@@ -294,24 +296,18 @@ export async function dailyCycle(env, opts = {}) {
       const items = (await env.DB.prepare("SELECT source, title, org, country, deadline, url, score FROM signals WHERE unit_id = ? AND source != 'manual' AND created_at >= ? ORDER BY (deadline = '') ASC, deadline ASC LIMIT 15").bind(u.unit_id, since).all()).results || [];
       const lines = items.map((s) => `- ${s.title}\n  ${[sourceShort(s.source), s.org, s.country, s.deadline && `deadline ${s.deadline}`, s.score !== null && s.score !== undefined && `score ${s.score}`].filter(Boolean).join(" · ")}\n  ${s.url}`);
       await mail.enqueue(env, { to: u.email, kind: "digest", ref: u.unit_id, subject: `${u.n} new open tender${u.n > 1 ? "s" : ""} for ${u.firm_name}`, body: [
-        `Hello ${u.firm_name} team,`, "", `New open tenders in your DeskOS desk today${u.n > items.length ? ` (the ${items.length} closing soonest of ${u.n})` : ""}:`, "", ...lines, "", `Open your desk: ${await deskLink(env, u)}`, "",
-        "To stop these emails, untick the digest box under Assets and keywords.", "", "DeskOS"].join("\n") });
+        `Hello ${u.firm_name} team,`, "", `New open tenders in your Bidfold desk today${u.n > items.length ? ` (the ${items.length} closing soonest of ${u.n})` : ""}:`, "", ...lines, "", `Open your desk: ${await deskLink(env, u)}`, "",
+        "To stop these emails, untick the digest box under Assets and keywords.", "", "Bidfold"].join("\n") });
       out.digests++;
     }
   }
   // 4b. the free Monday tender email: a small daily batch of subscribers whose week is up (drip, never a blast)
   out.weekly = await weeklyDigests(env, { fetch: fetcher }).catch((er) => ({ error: er.message }));
-  // 5. one OpenStreetMap hunt when the queue of new leads is short
+  // 5. keep the lead queue full (tender desks only): OpenStreetMap hunts in rotation, then award-lead enrichment.
   if (String(env.AUTO_HUNT || "on") === "on") {
-    const waiting = Number(((await env.DB.prepare("SELECT COUNT(*) AS n FROM leads WHERE status = 'new'").first()) || {}).n) || 0;
-    if (waiting < 20) {
-      const pairs = huntPairs();
-      const cur = Number(((await env.DB.prepare("SELECT v FROM settings WHERE k = 'hunt_cursor'").first()) || {}).v) || 0;
-      const [desk, cc] = pairs[cur % pairs.length];
-      out.hunt = { desk, cc, ...(await hunt(env, desk, cc, { fetch: fetcher }).catch((er) => ({ ok: false, error: er.message }))) };
-      await env.DB.prepare("INSERT INTO settings (k, v, updated_at) VALUES ('hunt_cursor', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at").bind(String(cur + 1), nowIso()).run();
-      await audit(env.DB, "AUTO_HUNT", "", `${desk} ${cc}: ${out.hunt.ok ? `found ${out.hunt.found}, new ${out.hunt.added}, with email ${out.hunt.with_email}` : out.hunt.error}`);
-    }
+    out.hunt = await replenish(env, { want: 250, hunts: 8, enrich: 12, fetch: fetcher }).catch((er) => ({ error: er.message }));
+    const h = out.hunt || {};
+    await audit(env.DB, "AUTO_HUNT", "", h.error ? `failed: ${h.error}` : `waiting ${h.waiting}/${h.want}; ${(h.hunts || []).length} hunts added ${h.added}; enrichment tried ${(h.enriched || {}).tried || 0} found ${(h.enriched || {}).found || 0}`);
   }
   // 6. outreach (v2) is queued in small batches on the 20-minute tick (D1 calls per invocation stay small)
   out.outreach = { reason: String(env.AUTO_OUTREACH || "off") === "on" ? "queued 3 at a time on the 20-minute tick (ramp 10/25/50 a day)" : "AUTO_OUTREACH is off" };
@@ -412,6 +408,31 @@ async function adminApi(env, ctx, request, url, path) {
       if (!AWARD_COUNTRIES[cc]) return json({ ok: false, error: "pick one of the award countries" }, 400);
       return json({ ok: true, awards: await awardsFor(env, { cc, q: url.searchParams.get("q") || "", pro: true, limit: 100 }), summary: await countrySummary(env, cc) });
     }
+    case "replies": {
+      // Warm replies, in one place (owner 2026-12-02): the person who answers cold email needs the words, the firm,
+      // the tender they asked about and one click to the mailbox. Nothing here is automatic; a human answers.
+      const rows = (await DB.prepare("SELECT lead_id, name, email, website, desk, country_code, city, source, source_url, status, note, updated_at FROM leads WHERE status = 'replied' ORDER BY updated_at DESC LIMIT 200").all()).results || [];
+      const events = (await DB.prepare("SELECT at, event, detail FROM audit WHERE event IN ('REPLY','REPLY_STOP') ORDER BY id DESC LIMIT 200").all()).results || [];
+      const seen = new Set(rows.flatMap((r) => r.note ? [r.note.slice(0, 60)] : []));
+      const counts = (await DB.prepare("SELECT status, COUNT(*) AS n FROM leads WHERE status IN ('replied','done','contacted','followed','new','no_email') GROUP BY status").all()).results.reduce((o, r) => ((o[r.status] = r.n), o), {});
+      return json({ ok: true, replies: rows.map((r) => {
+        let tender = null;
+        try { const n = JSON.parse(r.note); if (n && n.t) tender = n; } catch { tender = null; }
+        return { ...r, tender: tender && tender.t ? { title: tender.t, country: tender.c || "", day: tender.d || "", url: tender.u || "" } : null,
+          words: tender ? "" : String(r.note || ""),
+          gmail: r.email ? `https://mail.google.com/mail/u/0/#search/from%3A${encodeURIComponent(r.email)}` : "" };
+      }), events, counts });
+    }
+    case "replies/done": {
+      const r = await DB.prepare("UPDATE leads SET status = 'done', updated_at = ? WHERE lead_id = ? AND status = 'replied'").bind(nowIso(), String(body.lead_id || "")).run();
+      await audit(DB, "REPLY_DONE", String(body.lead_id || ""), clip(body.note, 300));
+      return json({ ok: true, changed: Number((r.meta && r.meta.changes) || 0) });
+    }
+    case "hunt/replenish": {
+      const r = await replenish(env, { want: Number(body.want) || 200, hunts: Number(body.hunts) || 3, enrich: Number(body.enrich) || 4 });
+      await audit(DB, "REPLENISH", "", JSON.stringify({ waiting: r.waiting, want: r.want, added: r.added }));
+      return json({ ok: true, ...r });
+    }
     case "leads/hunt": {
       if (!(await meterTake(DB, "hunt_manual", CAPS.hunts_manual_day))) return json({ ok: false, error: `manual hunt limit (${CAPS.hunts_manual_day} a day) reached` }, 429);
       const r = await hunt(env, String(body.desk || ""), String(body.country_code || "").toUpperCase());
@@ -444,7 +465,7 @@ async function adminApi(env, ctx, request, url, path) {
       const l = await DB.prepare("SELECT * FROM leads WHERE lead_id = ?").bind(String(body.lead_id || "")).first();
       if (!l) return json({ ok: false, error: "lead not found" }, 404);
       const t = firstTouch(env, l, DESKS[l.desk] && DESKS[l.desk].feed ? await countryNotices(env, l.country_code, { limit: 30 }) : []);
-      return json({ ok: true, subject: t.subject, body: `${t.body}\n\n--\nNot interested? Unsubscribe in one click: ${await unsubscribeUrl(env, l.email || "x@example.com")} (or reply "stop").\nDeskOS · ${env.POSTAL_ADDRESS || "[POSTAL_ADDRESS not set: nothing will be sent]"}` });
+      return json({ ok: true, subject: t.subject, body: `${t.body}\n\n--\nNot interested? Unsubscribe in one click: ${await unsubscribeUrl(env, l.email || "x@example.com")} (or reply "stop").\nBidfold · ${env.POSTAL_ADDRESS || "[POSTAL_ADDRESS not set: nothing will be sent]"}` });
     }
     case "mail": {
       const st = await mail.mailStatus(env);
@@ -525,7 +546,7 @@ async function adminApi(env, ctx, request, url, path) {
     case "setup": {
       const lanes = mail.lanes(env);
       const checks = [
-        { name: "DESKOS_ADMIN_TOKEN", ok: String(env.DESKOS_ADMIN_TOKEN || "").length >= 24, note: "API token for scripts and CI (header X-DeskOS-Admin-Token)." },
+        { name: "DESKOS_ADMIN_TOKEN", ok: String(env.DESKOS_ADMIN_TOKEN || "").length >= 24, note: "API token for scripts and CI (header X-Bidfold-Admin-Token)." },
         { name: "DESKOS_OWNER_PASSWORD", ok: String(env.DESKOS_OWNER_PASSWORD || "").length >= 16, note: "Console login password." },
         { name: "DESKOS_LICENSE_SECRET", ok: String(env.DESKOS_LICENSE_SECRET || "").length >= 24, note: "Signs desk links, licence keys and unsubscribe links; encrypts AI keys. Never change it once desks exist." },
         { name: "Mail lane (MAILBOXES + MAILBOX_GM1_USER/PASS)", ok: lanes.length > 0, note: lanes.length ? lanes.map((l) => `Lane ${l.id}: ${l.user}`).join(" · ") : "Gmail app password lane for desk links, licences, digests and first touches." },
@@ -638,7 +659,7 @@ async function deskApi(env, ctx, request, unit, action) {
       const key = await openSecret(env.DESKOS_LICENSE_SECRET, unit.ai_key_sealed);
       if (!key) return json({ ok: false, error: "Your saved key could not be read. Save it again." }, 409);
       if (!(await meterTake(DB, `ai:${id}`, CAPS.ai_calls_unit_day))) return json({ ok: false, error: `Daily limit of ${CAPS.ai_calls_unit_day} AI requests for this desk reached.` }, 429);
-      if (!(await meterTake(DB, "ai_calls", CAPS.ai_calls_day))) return json({ ok: false, error: "DeskOS is at its daily AI request limit. Try again tomorrow." }, 429);
+      if (!(await meterTake(DB, "ai_calls", CAPS.ai_calls_day))) return json({ ok: false, error: "Bidfold is at its daily AI request limit. Try again tomorrow." }, 429);
       try {
         if (action === "ai_test") return json({ ok: true, ...(await testKey(unit.ai_provider, key)) });
         const r = await scoreSignals(env, unit, key);
@@ -653,6 +674,42 @@ async function deskApi(env, ctx, request, unit, action) {
       await audit(DB, "AI_KEY_REMOVED", id, "");
       const u = await DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(id).first();
       return json({ ok: true, unit: unitView(u) });
+    }
+    case "source_key_save": {
+      const source = String(body.source || "");
+      const spec = BYOK_SOURCES[source];
+      if (!spec) return json({ ok: false, error: "Choose a source." }, 400);
+      if (!can(unit.plan, "byok_sources") || !can(unit.plan, spec.plan)) return json({ ok: false, error: `${spec.label} is included in ${PLANS[spec.plan].name} and above.` }, 402);
+      const key = String(body.key || "").trim();
+      const extra = source === "ocds" ? String(body.extra || "").trim() : "";
+      if (source === "sam" && (key.length < 20 || key.length > 200 || /\s/.test(key))) return json({ ok: false, error: "That does not look like a SAM.gov API key." }, 400);
+      if (source === "ocds" && !/^https:\/\//.test(extra)) return json({ ok: false, error: "Paste the https URL of your feed." }, 400);
+      if (body.test) {
+        try { return json({ ok: true, test: await testByokKey(env, unit, source, key, extra) }); }
+        catch (er) { return json({ ok: false, error: String(er && er.message || er) }, 502); }
+      }
+      await saveUnitSourceKey(env, unit, source, key, extra, env.DESKOS_LICENSE_SECRET);
+      await audit(DB, "SOURCE_KEY_SAVED", id, source);
+      const added = await deliverByok(env, unit).catch(() => ({}));
+      return json({ ok: true, byok: await unitSourceKeys(env, unit), added, signals: await signalsOf(env, id) });
+    }
+    case "source_key_remove": {
+      await removeUnitSourceKey(env, unit, String(body.source || ""));
+      await audit(DB, "SOURCE_KEY_REMOVED", id, String(body.source || ""));
+      return json({ ok: true, byok: await unitSourceKeys(env, unit) });
+    }
+    case "source_key_test": {
+      const source = String(body.source || "");
+      if (!BYOK_SOURCES[source]) return json({ ok: false, error: "Choose a source." }, 400);
+      const row = (await DB.prepare("SELECT * FROM unit_source_keys WHERE unit_id = ? AND source = ?").bind(id, source).first()) || {};
+      const key = body.key ? String(body.key).trim() : (row.key_sealed ? await openSecret(env.DESKOS_LICENSE_SECRET, row.key_sealed) : "");
+      if (!key && source !== "ocds") return json({ ok: false, error: "Save a key first." }, 409);
+      try { return json({ ok: true, test: await testByokKey(env, unit, source, key, row.extra || body.extra || "") }); }
+      catch (er) { return json({ ok: false, error: String(er && er.message || er) }, 502); }
+    }
+    case "source_key_fetch": {
+      const r = await deliverByok(env, unit).catch((er) => ({ error: String(er && er.message || er) }));
+      return json({ ok: !r.error, ...r, signals: await signalsOf(env, id) });
     }
     case "licence": {
       const v = await verifyLicence(env.DESKOS_LICENSE_SECRET, body.key, id);
@@ -731,7 +788,7 @@ async function route(request, env, ctx) {
     if (path === "/favicon.svg" || path === "/favicon.ico") return new Response(FAVICON_SVG, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
     if (path === "/robots.txt") return text(`User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /os/\nAllow: /\nSitemap: ${publicUrl(env)}/sitemap.xml\n`, 200, { "Cache-Control": "public, max-age=86400" });
     if (path === "/sitemap.xml") {
-      const locs = ["/", "/start", "/guides", "/terms", "/tenders", "/sources", "/awards", "/compare", ...Object.keys(AWARD_COUNTRIES).map((cc) => `/awards/${cc.toLowerCase()}`), ...Object.keys(DESKS).flatMap((d) => [`/guides/${d}`, `/sample/${d}`]),
+      const locs = ["/", "/start", "/plans", "/free", "/calculators", "/guides", "/terms", "/tenders", "/sources", "/awards", "/compare", ...Object.keys(AWARD_COUNTRIES).map((cc) => `/awards/${cc.toLowerCase()}`), ...Object.keys(DESKS).flatMap((d) => [`/guides/${d}`, `/sample/${d}`, `/calculators/${d}`]),
         ...Object.keys(FREE_PAGES).map((s) => `/free/${s}`), ...Object.values(REGIONS).flatMap((r) => Object.keys(r.countries)).map((cc) => `/tenders/${cc.toLowerCase()}`)];
       return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${locs.map((l) => `<url><loc>${publicUrl(env)}${l}</loc></url>`).join("")}</urlset>`, { headers: { "Content-Type": "application/xml", "Cache-Control": "public, max-age=86400" } });
     }
@@ -739,7 +796,7 @@ async function route(request, env, ctx) {
     if (path === "/health" || path === "/deskos/health") {
       return json({ ok: configured(env), service: "deskos", version: VERSION, mail_armed: mail.mailArmed(env), outreach: env.AUTO_OUTREACH === "on" && String(env.POSTAL_ADDRESS || "").trim().length >= 10, whop: Boolean(env.WHOP_WEBHOOK_SECRET && Object.keys(PRODUCTS).some((id) => checkoutUrl(env, id))) }, configured(env) ? 200 : 503, { "Cache-Control": "public, max-age=60" });
     }
-    if (!configured(env)) return json({ ok: false, error: "DeskOS is not configured yet (DESKOS_ADMIN_TOKEN and DESKOS_LICENSE_SECRET, 24+ characters)." }, 503);
+    if (!configured(env)) return json({ ok: false, error: "Bidfold is not configured yet (DESKOS_ADMIN_TOKEN and DESKOS_LICENSE_SECRET, 24+ characters)." }, 503);
 
     try {
       // ---------------- public pages
@@ -748,18 +805,26 @@ async function route(request, env, ctx) {
         if (path === "/start") return html(startPage(env, { desk: url.searchParams.get("desk"), country: String(url.searchParams.get("country") || "").toUpperCase() }));
         if (path === "/lost") return html(lostPage());
         if (path === "/terms") return html(termsPage(env), 200, { "Cache-Control": "public, max-age=300" });
+        if (path === "/plans" || path === "/pricing") return html(plansPage(env), 200, { "Cache-Control": "public, max-age=600" });
+        if (path === "/calculators") return html(calculatorsIndex(), 200, { "Cache-Control": "public, max-age=3600" });
+        const cp = /^\/calculators\/([a-z0-9_]+)$/.exec(path);
+        if (cp && DESKS[cp[1]]) return html(calculatorsPage(cp[1]), 200, { "Cache-Control": "public, max-age=3600" });
+        // Old workbook links (already in inboxes) keep working, under the new names.
+        const legacyFile = /^\/files\/DeskOS-(.+)$/.exec(path);
+        if (legacyFile) return new Response(null, { status: 301, headers: { Location: `/files/Bidfold-${legacyFile[1]}`, "Cache-Control": "public, max-age=86400" } });
         if (path === "/guides") return html(guidesIndex(), 200, { "Cache-Control": "public, max-age=300" });
         const g = /^\/guides\/([a-z0-9_]+)(\.pdf)?$/.exec(path);
         if (g && DESKS[g[1]]) {
-          if (g[2]) return new Response(buildPdf(guideTitle(g[1]), guideBlocks(g[1], env)), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="DeskOS-guide-${g[1]}.pdf"`, "Cache-Control": "public, max-age=3600" } });
+          if (g[2]) return new Response(buildPdf(guideTitle(g[1]), guideBlocks(g[1], env)), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="Bidfold-guide-${g[1]}.pdf"`, "Cache-Control": "public, max-age=3600" } });
           return html(guidePage(g[1], env), 200, { "Cache-Control": "public, max-age=300" });
         }
         const s = /^\/sample\/([a-z0-9_]+)$/.exec(path);
         if (s && DESKS[s[1]]) return html(deskPage(await sampleData(env, s[1]), { sample: true }), 200, { "Cache-Control": "public, max-age=600" });
         if (path === "/unsubscribe") return unsubscribe(env, url);
+        if (path === "/free") return html(freeHub(env), 200, { "Cache-Control": "public, max-age=600" });
         const fp = /^\/free\/([a-z-]+)(\.pdf)?$/.exec(path);
         if (fp && FREE_PAGES[fp[1]]) {
-          if (fp[2]) return new Response(buildPdf(FREE_PAGES[fp[1]].title, [{ p: FREE_PAGES[fp[1]].lead }, ...FREE_PAGES[fp[1]].blocks]), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="DeskOS-${fp[1]}.pdf"`, "Cache-Control": "public, max-age=3600" } });
+          if (fp[2]) return new Response(buildPdf(FREE_PAGES[fp[1]].title, [{ p: FREE_PAGES[fp[1]].lead }, ...FREE_PAGES[fp[1]].blocks]), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="Bidfold-${fp[1]}.pdf"`, "Cache-Control": "public, max-age=3600" } });
           return html(freePage(fp[1]), 200, { "Cache-Control": "public, max-age=600" });
         }
         const mm = /^\/m\/([a-z0-9-]{3,120})\.png$/.exec(path);
@@ -775,10 +840,10 @@ async function route(request, env, ctx) {
           // Tumblr sends the owner back here after "Allow" (the app's default callback URL). Keep the one-time verifier for
           // press/oauth1.py tumblr-finish; it is useless without the consumer secret and the request-token secret.
           const tok = String(url.searchParams.get("oauth_token") || "").slice(0, 200), ver = String(url.searchParams.get("oauth_verifier") || "").slice(0, 200);
-          if (!/^[A-Za-z0-9_-]{8,200}$/.test(tok) || !/^[A-Za-z0-9_-]{4,200}$/.test(ver)) return html(messagePage("Nothing to connect", "This address only works straight after allowing DeskOS on Tumblr.", false), 400, { "Cache-Control": "no-store" });
+          if (!/^[A-Za-z0-9_-]{8,200}$/.test(tok) || !/^[A-Za-z0-9_-]{4,200}$/.test(ver)) return html(messagePage("Nothing to connect", "This address only works straight after allowing Bidfold on Tumblr.", false), 400, { "Cache-Control": "no-store" });
           await env.DB.prepare("INSERT INTO settings (k, v, updated_at) VALUES ('tumblr_oauth_return', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at")
             .bind(JSON.stringify({ token: tok, verifier: ver, at: new Date().toISOString() }), new Date().toISOString()).run();
-          return html(messagePage("Tumblr is connected", "DeskOS received the authorisation. You can close this tab."), 200, { "Cache-Control": "no-store" });
+          return html(messagePage("Tumblr is connected", "Bidfold received the authorisation. You can close this tab."), 200, { "Cache-Control": "no-store" });
         }
         if (path === "/tenders") return html(tendersIndex(await harvestCounts(env), await harvestState(env)), 200, { "Cache-Control": "public, max-age=600" });
         if (path === "/awards") return html(awardsIndex(await awardStats(env)), 200, { "Cache-Control": "public, max-age=1800" });
@@ -805,7 +870,7 @@ async function route(request, env, ctx) {
         const om = /^\/order\/(ord-[a-z0-9]{10})(?:\/file\/([A-Za-z0-9._-]+))?$/.exec(path);
         if (om) {
           const order = await orderFromRequest(env, om[1], url.searchParams.get("t"));
-          if (!order) return html(messagePage("Order link needed", "Open the link from your DeskOS purchase email. If it is lost, reply to that email and we will send it again.", false), 403);
+          if (!order) return html(messagePage("Order link needed", "Open the link from your Bidfold purchase email. If it is lost, reply to that email and we will send it again.", false), 403);
           if (om[2]) {
             if (PRODUCTS[order.product].kind !== "download" || ["refunded", "cancelled"].includes(order.status)) return html(messagePage("Not available", "These files are not part of this order.", false), 403);
             const bytes = packFile(om[2]);
@@ -856,7 +921,7 @@ async function route(request, env, ctx) {
             await sendDeskLink(env, ctx, existing, await deskLink(env, existing), "relink");
             return json({ ok: true, message: `You already have this desk. We emailed the link to ${email} again.` });
           }
-          if (!(await meterTake(env.DB, "signup", CAPS.signups_day))) return json({ ok: false, error: "DeskOS has reached today's sign-up limit. Try again tomorrow." }, 429);
+          if (!(await meterTake(env.DB, "signup", CAPS.signups_day))) return json({ ok: false, error: "Bidfold has reached today's sign-up limit. Try again tomorrow." }, 429);
           let u;
           try { u = await createUnit(env, { ...body, source: "signup" }); } catch (er) { return json({ ok: false, error: er.message }, 400); }
           // signing up is consent: lift an earlier cold-email unsubscribe for desk mail (bounces stay suppressed)
@@ -909,18 +974,21 @@ async function route(request, env, ctx) {
         if (method === "GET" && !dm[2]) {
           if (unit.last_seen.slice(0, 10) !== today()) await env.DB.prepare("UPDATE units SET last_seen = ? WHERE unit_id = ?").bind(nowIso(), unitId).run();
           const key = unit.ai_key_sealed ? await openSecret(env.DESKOS_LICENSE_SECRET, unit.ai_key_sealed) : "";
-          return html(deskPage({ unit: unitView(unit, { hint: maskKey(key), sources: await unitSources(env, unit) }), signals: await signalsOf(env, unitId), calculators: DESKS[unit.desk].calculators, whop_url: checkoutUrl(env, "pro"), services: deskServices(env), pack: unit.plan === "pro" ? packList() : [] }));
+          return html(deskPage({ unit: unitView(unit, { hint: maskKey(key), sources: await unitSources(env, unit) }), signals: await signalsOf(env, unitId), calculators: DESKS[unit.desk].calculators,
+            whop_url: checkoutUrl(env, can(unit.plan, "readiness_pack") ? "complete" : "pro"), upgrade: Object.keys(PLANS).filter((id) => id !== unit.plan).map((id) => ({ id, name: PLANS[id].name, price: PLANS[id].price, url: checkoutUrl(env, id) })),
+            services: deskServices(env), pack: can(unit.plan, "readiness_pack") ? packList() : [],
+            byok: await unitSourceKeys(env, unit), byok_specs: Object.values(BYOK_SOURCES) }));
         }
         if (method === "GET" && dm[2] && dm[2].startsWith("pack/")) {
           // The Tender Readiness Pack is included in Pro.
-          if (unit.plan !== "pro") return html(messagePage("A Pro feature", "The Tender Readiness Pack is included in Pro. You can also buy it on its own from the plans page.", false), 402);
+          if (!can(unit.plan, "readiness_pack")) return html(messagePage("Pro feature", "The Tender Readiness Pack is included in Bidfold Pro and above.", false), 402);
           const f = dm[2].slice(5);
           const bytes = packFile(f);
           if (!bytes) return html(messagePage("Not found", "That file is not in the pack.", false), 404);
           return new Response(bytes, { headers: { "Content-Type": packType(f), "Content-Disposition": `attachment; filename="${f}"`, "Cache-Control": "private, no-store" } });
         }
         if (method === "GET" && dm[2] === "export.csv") {
-          if (unit.plan !== "pro") return json({ ok: false, error: "CSV export is a Pro feature." }, 402);
+          if (!can(unit.plan, "csv_export")) return json({ ok: false, error: "CSV export is included in Bidfold Pro and above." }, 402);
           const rows = await signalsOf(env, unitId, 1000);
           const head = ["title", "organisation", "country", "type", "deadline", "link", "contact", "notes", "score", "why", "next_step", "status", "source", "added"];
           const csv = [head.join(","), ...rows.map((r) => [r.title, r.org, r.country, r.kind, r.deadline, r.url, r.contact, r.notes, r.score, r.score_why, r.next_step, r.status, r.source, r.created_at].map(csvCell).join(","))].join("\r\n");
@@ -940,9 +1008,17 @@ async function route(request, env, ctx) {
 }
 
 async function scheduled(event, env, ctx) {
-    if (!configured(env)) { console.error("deskos cron: not configured"); return; }
+    if (!configured(env)) { console.error("bidfold cron: not configured"); return; }
     if (event.cron === "0 5 * * *") {
       ctx.waitUntil(dailyCycle(env).then((r) => console.log("daily", JSON.stringify(r).slice(0, 1500))).catch((er) => console.error("daily", er && er.stack)));
+      return;
+    }
+    if (event.cron === "0 * * * *") {
+      // Hourly top-up: keeps at least 200 leads waiting, so the 20-minute outreach ticks never run dry.
+      if (String(env.AUTO_HUNT || "on") !== "on") return;
+      ctx.waitUntil(replenish(env, { want: 200, hunts: 3, enrich: 6 })
+        .then((r) => console.log("topup", JSON.stringify({ waiting: r.waiting, want: r.want, added: r.added, enriched: r.enriched })))
+        .catch((er) => console.error("topup", er && er.stack)));
       return;
     }
     // 20-minute tick, one kind of work per slot so every invocation stays small (free plan):
@@ -977,5 +1053,5 @@ async function unsubscribe(env, url) {
       env.DB.prepare("UPDATE leads SET status = 'dnc', updated_at = ? WHERE email = ?").bind(at, em),
     ]);
   }
-  return html(messagePage(ok ? "Unsubscribed" : "Link incomplete", ok ? "DeskOS will not email this address again." : "That unsubscribe link is incomplete. Reply \"stop\" to the email instead and we will remove you.", ok), ok ? 200 : 400);
+  return html(messagePage(ok ? "Unsubscribed" : "Link incomplete", ok ? "Bidfold will not email this address again." : "That unsubscribe link is incomplete. Reply \"stop\" to the email instead and we will remove you.", ok), ok ? 200 : 400);
 }

@@ -52,7 +52,7 @@ export async function signLicence(secret, unitId, tier, expires) {
 }
 export async function verifyLicence(secret, key, unitId) {
   const m = /^DK1\.([A-Za-z0-9_-]+)\.([0-9a-f]{32})$/.exec(String(key || "").trim());
-  if (!m) return { valid: false, error: "That is not a DeskOS licence key." };
+  if (!m) return { valid: false, error: "That is not a Bidfold licence key." };
   if (!(await safeEqual(m[2], (await hmacHex(secret, `lic|${m[1]}`)).slice(0, 32)))) return { valid: false, error: "The licence key signature does not match." };
   let p;
   try { p = JSON.parse(dec.decode(unb64u(m[1]))); } catch { return { valid: false, error: "The licence key is damaged." }; }

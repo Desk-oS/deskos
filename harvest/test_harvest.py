@@ -242,6 +242,29 @@ class Parsers(unittest.TestCase):
         self.assertEqual((n["ext_id"], n["org"], n["cc"], n["deadline"]), ("31000", "Wellington City Council", "NZ", FUT))
         self.assertNotIn("govt.nz//", n["url"])
 
+    def test_html_austender_deadlines_and_nz_gets_table(self):
+        fut_au = dt.date.fromisoformat(FUT).strftime("%-d-%b-%Y")
+        fut_nz = dt.date.fromisoformat(FUT).strftime("%-d %b %Y")
+        au_list = (f'<main><div class="boxEQH"><div class="row"><div class="col-sm-4"><p class="lead">ISO 9001 Certification Services</p></div>'
+                   f'<div class="col-sm-8"><div class="list-desc"><span>ATM ID:</span><div><a href="/Atm/Show/bf863ce2">6300-2026-27</a></div></div>'
+                   f'<div class="list-desc"><span>Close Date &amp; Time:</span><div>{fut_au} 2:00 pm <span>(ACT Local Time)</span></div></div>'
+                   f'<div class="list-desc"><span>Agency:</span><div>Bureau of Meteorology</div></div>'
+                   f'<div class="list-desc"><span>Category:</span><div>Management support services</div></div></div></div></div></main>').encode()
+        nz_html = (f'<table><tr><td><a href="TASDC/ExternalTenderDetails.htm?id=35355209">35355209</a></td>'
+                   f'<td><a href="TASDC/ExternalTenderDetails.htm?id=35355209">C1692</a></td>'
+                   f'<td><a href="TASDC/ExternalTenderDetails.htm?id=35355209">Richmond South Stormwater Programme</a></td>'
+                   f'<td><a href="TASDC/ExternalTenderDetails.htm?id=35355209"><abbr title="Request for Tenders">RFT</abbr></a></td>'
+                   f'<td>12:00 PM {fut_nz} (Pacific/Auckland UTC+13:00)</td>'
+                   f'<td>Tasman District Council</td></tr></table>').encode()
+        http, _ = fake_http([("rss.xml", b"<rss><channel></channel></rss>"), ("tenders.gov.au/Atm/List", au_list), ("gets.govt.nz/ExternalIndex.htm", nz_html)])
+        with mock.patch.object(h, "http", http):
+            a = h.src_austender(TODAY)[0]
+            n = h.src_nz_gets(TODAY)[0]
+        self.assertEqual((a["title"], a["org"], a["deadline"], a["method"], a["kind"]),
+                         ("ISO 9001 Certification Services", "Bureau of Meteorology", FUT, "Ref 6300-2026-27", "Management support services"))
+        self.assertEqual((n["ext_id"], n["org"], n["deadline"], n["kind"], n["method"]),
+                         ("35355209", "Tasman District Council", FUT, "Request for Tenders", "Ref C1692"))
+
     def test_secop(self):
         payload = [{"id_del_proceso": "CO1.REQ.1", "nombre_del_procedimiento": "Interventoría de obra", "entidad": "Alcaldía de Cali",
                     "tipo_de_contrato": "Interventoría", "modalidad_de_contratacion": "Concurso de méritos abierto", "fecha_de_recepcion_de": FUT + "T00:00:00.000",

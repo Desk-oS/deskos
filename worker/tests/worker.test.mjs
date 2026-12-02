@@ -113,8 +113,8 @@ test("served browser scripts parse", async () => {
 test("every desk has a working guide, guide PDF, sample and workbook link", async () => {
   for (const desk of Object.keys(DESKS)) {
     for (const p of [`/guides/${desk}`, `/guides/${desk}.pdf`, `/sample/${desk}`]) assert.equal((await call(p)).status, 200, p);
-    assert.match(await (await call(`/guides/${desk}`)).text(), new RegExp(`/files/DeskOS-${desk}-workbook\\.xlsx`));
-    assert.ok(fs.existsSync(new URL(`../assets/files/DeskOS-${desk}-workbook.xlsx`, import.meta.url)), desk + " workbook file");
+    assert.match(await (await call(`/guides/${desk}`)).text(), new RegExp(`/files/Bidfold-${desk}-workbook\\.xlsx`));
+    assert.ok(fs.existsSync(new URL(`../assets/files/Bidfold-${desk}-workbook.xlsx`, import.meta.url)), desk + " workbook file");
   }
   assert.equal((await call("/guides/nope")).status, 404);
 });
@@ -135,7 +135,7 @@ test("no STPI leftovers or invented claims in customer-facing copy", async () =>
 // ------------------------------------------------------------------ owner auth
 test("owner API refuses without auth and accepts the admin token", async () => {
   assert.equal((await call("/api/overview")).status, 401);
-  assert.equal((await call("/api/overview", { headers: { "X-DeskOS-Admin-Token": "wrong-token-wrong-token-wrong" } })).status, 401);
+  assert.equal((await call("/api/overview", { headers: { "X-Bidfold-Admin-Token": "wrong-token-wrong-token-wrong" } })).status, 401);
   const r = await call("/api/overview", { headers: adminHeaders(env) });
   assert.equal(r.status, 200);
   assert.equal((await r.json()).ok, true);
@@ -205,7 +205,7 @@ test("fresh link rotates access: the old cookie stops working", async () => {
   assert.equal(r.status, 200);
   assert.equal((await call(`/os/${a.unit_id}`, { headers: { Cookie: cookie } })).status, 403);
   assert.equal(sent.length, 1);
-  assert.match(sent[0].mime, /Your DeskOS desk link/);
+  assert.match(sent[0].mime, /Your Bidfold desk link/);
 });
 test("signals: add, status, delete; manual limit enforced; feed items cannot be deleted", async () => {
   const a = await createUnit(env, { firm_name: "Acme", email: "a@acme.test", desk: "tender_esg", country_code: "KE" });
@@ -413,7 +413,7 @@ test("tender first touch names a real open notice in the firm's own country; cus
   ];
   const t = firstTouch(env, lead, notices);
   assert.match(t.subject, /Eng Co: 2 open tenders in Kenya today/);
-  assert.match(t.body, /there are 2 open public tenders for Kenya across the sources DeskOS reads\. The next one to close \(World Bank\):/);
+  assert.match(t.body, /there are 2 open public tenders for Kenya across the sources Bidfold reads\. The next one to close \(World Bank\):/);
   assert.match(t.body, /"Rural water supervision" \(Ministry of Water\), deadline 2099-01-15\n/); // soonest open deadline, own country only
   assert.doesNotMatch(t.body, /https?:\/\//); // v2: the notice is named, not linked
   assert.doesNotMatch(t.body, /Ugandan notice|Closed notice/);
@@ -447,7 +447,7 @@ test("v2 sequence: T2 on day 7 with the links, T3 on day 14, same box, threaded;
   assert.match(sent[0].mime, /Content-Type: multipart\/mixed/);
   const att = mimeAttachments(sent[0].mime);
   assert.equal(att.length, 1);
-  assert.equal(att[0].filename, "DeskOS-safari-margin.pdf");
+  assert.equal(att[0].filename, "Bidfold-safari-margin.pdf");
   assert.equal(att[0].bytes.subarray(0, 5).toString("latin1"), "%PDF-");
   assert.match(mimeText(sent[0].mime), /attached is the safari quote margin cheat sheet/);
   assert.match(sent[0].mime, /In-Reply-To: <t1@gmail\.test>/);
@@ -563,7 +563,7 @@ test("unsubscribe link adds to DNC and suppression; a forged link does nothing",
 });
 
 // ------------------------------------------------------------------ daily cycle and quota
-test("daily cycle: one feed request per region, Pro scoring on the buyer's key, expiry, and a single hunt", async () => {
+test("daily cycle: one feed request per region, Pro scoring on the buyer's key, expiry, and continuous lead replenishment", async () => {
   const a = await createUnit(env, { firm_name: "Alpha Co", email: "a@a.test", desk: "tender_esg", country_code: "KE" });
   await createUnit(env, { firm_name: "Bravo Co", email: "b@b.test", desk: "tender_esg", country_code: "CO" });
   env.DB.db.exec("DELETE FROM feed_cache");
@@ -571,7 +571,10 @@ test("daily cycle: one feed request per region, Pro scoring on the buyer's key, 
   const f = mockFetch(defaultRoutes([["https://overpass-api.de/", () => overpass]]));
   const out = await dailyCycle(env, { fetch: f });
   assert.equal(f.calls.filter((c) => c.url.includes("worldbank")).length, 2); // AFRICA + LATAM
-  assert.equal(f.calls.filter((c) => c.url.includes("overpass")).length, 1);
+  // the queue is empty, so the cycle tops it up: tender-desk hunts in rotation (never the other desks), capped by the cycle
+  const hunts = f.calls.filter((c) => c.url.includes("overpass"));
+  assert.ok(hunts.length >= 1 && hunts.length <= 8, hunts.length + " hunts");
+  assert.equal(env.DB.one("SELECT v FROM settings WHERE k = 'hunt_cursor'").v, String(hunts.length));
   assert.equal(out.expired, 1);
   assert.equal(env.DB.one("SELECT plan FROM units WHERE email = 'b@b.test'").plan, "free");
   assert.ok(f.calls.length < 50, "stays inside the 50-subrequest limit");
@@ -649,7 +652,7 @@ test("T2 for a tender firm: the PDF lists that country's real open notices, soon
   const ins = (id, title, deadline) => { const row = { id, uid: id, ext_id: id, cc: "KE", title, org: "Kenya Rural Roads Authority", deadline, source: "worldbank", added: iso(), url: "https://x.test/" + id }; const k = cols.filter((c) => c in row); e.DB.db.prepare(`INSERT INTO notices (${k.join(",")}) VALUES (${k.map(() => "?").join(",")})`).run(...k.map((c) => row[c])); };
   ins("n2", "Design review of feeder roads", later); ins("n1", "Environmental and social impact assessment, rural roads", day);
   const [a] = await followAttachments(e, { kind: "follow", ref: "L9" });
-  assert.match(a.filename, /^DeskOS-Kenya-open-tenders-\d{4}-\d{2}-\d{2}\.pdf$/);
+  assert.match(a.filename, /^Bidfold-Kenya-open-tenders-\d{4}-\d{2}-\d{2}\.pdf$/);
   const txt = Buffer.from(a.content).toString("latin1");
   assert.ok(txt.indexOf("Environmental and social impact") < txt.indexOf("Design review of feeder roads"), "soonest deadline first");
   assert.match(txt, /Tender readiness checklist/);

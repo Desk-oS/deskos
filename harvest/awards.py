@@ -12,6 +12,7 @@
 """
 import argparse
 import base64
+import concurrent.futures
 import datetime as dt
 import html
 import json
@@ -19,6 +20,7 @@ import os
 import re
 import socket
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -31,11 +33,26 @@ COUNTRIES = {
     "MW": "Malawi", "MZ": "Mozambique", "ZA": "South Africa", "BW": "Botswana", "NA": "Namibia", "LS": "Lesotho",
     "SZ": "Eswatini", "BI": "Burundi", "MG": "Madagascar", "SO": "Somalia", "SS": "South Sudan",
 }
-CCTLD = {cc: "." + cc.lower() for cc in COUNTRIES}
+EXTRA_LEAD_COUNTRIES = {
+    "NG": "Nigeria", "GH": "Ghana", "SN": "Senegal", "CI": "Cote d'Ivoire", "CM": "Cameroon",
+    "BJ": "Benin", "BF": "Burkina Faso", "ML": "Mali", "NE": "Niger", "TG": "Togo",
+    "SL": "Sierra Leone", "LR": "Liberia", "GM": "Gambia", "MR": "Mauritania", "GN": "Guinea",
+    "CD": "Congo, Dem. Rep.", "CG": "Congo", "AO": "Angola", "TD": "Chad", "CF": "Central African Republic",
+    "EG": "Egypt", "MA": "Morocco", "TN": "Tunisia", "JO": "Jordan",
+    "IN": "India", "BD": "Bangladesh", "PK": "Pakistan", "NP": "Nepal", "LK": "Sri Lanka",
+    "VN": "Vietnam", "PH": "Philippines", "ID": "Indonesia", "KH": "Cambodia", "LA": "Laos", "MN": "Mongolia",
+    "CO": "Colombia", "PE": "Peru", "EC": "Ecuador", "BO": "Bolivia", "GT": "Guatemala", "HN": "Honduras", "DO": "Dominican Republic", "JM": "Jamaica",
+    "GE": "Georgia", "AM": "Armenia", "AZ": "Azerbaijan", "UZ": "Uzbekistan", "KZ": "Kazakhstan", "KG": "Kyrgyz Republic", "TJ": "Tajikistan",
+    "RS": "Serbia", "BA": "Bosnia and Herzegovina", "AL": "Albania", "MK": "North Macedonia", "MD": "Moldova", "ME": "Montenegro", "UA": "Ukraine",
+}
+LEAD_COUNTRIES = {**COUNTRIES, **EXTRA_LEAD_COUNTRIES}
+CCTLD = {cc: "." + cc.lower() for cc in LEAD_COUNTRIES}
 NOTICE_URL = "https://projects.worldbank.org/en/projects-operations/procurement-detail/"
 API = "https://search.worldbank.org/api/v2/procnotices"
-UA = "DeskOS/1.0 (award radar; low volume; simalidudu@gmail.com)"
-BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
+UA = "Bidfold/2.0 (award radar; low volume; simalidudu@gmail.com)"
+BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+_NOM_LOCK = threading.Lock()
+_NOM_LAST = 0.0
 
 SECTION = re.compile(r"(Awarded Firm\(s\)|Evaluated Bidder\(s\)|Rejected Firm\(s\)|Evaluated Firm\(s\))\s*:")
 FIRM = re.compile(r"([A-Z0-9À-ÖØ-Þ][A-Za-z0-9À-ÖØ-öø-ÿ&.,'’/()\-+ ]{2,140}?) \((\d{4,9})\)(.*?)Country:\s*([A-Za-z'’ .,\-]+?)"
@@ -45,7 +62,7 @@ ORG = re.compile(r"\b(LTD|LIMITED|CONSULT\w*|ASSOCIATES|COMPANY|CO\.|SERVICES|EN
                  r"ENTERPRISES?|TRADING|INTERNATIONAL|AGENCY|FOUNDATION|PARTNERS|HOLDINGS|SOLUTIONS|TECHNOLOG\w*|CONSTRUCTION|"
                  r"CONTRACTORS?|SUPPLIES|SYSTEMS|INSTITUTE|UNIVERSITY|JV|JOINT VENTURE|CORPORATION|GMBH|BV|SRL|LLP|NETWORK|"
                  r"CENTRE|CENTER|INVESTMENTS?|AFRICA)\b", re.I)
-# Multinationals are not the small firms DeskOS is for.
+# Multinationals are not the small firms Bidfold is for.
 BIG = re.compile(r"KPMG|DELOITTE|PWC|PRICEWATERHOUSE|ERNST|\bEY\b|MOTT MACDONALD|AECOM|\bWSP\b|\bARUP\b|JACOBS|\bGHD\b|SMEC|\bEGIS\b|"
                  r"SYSTRA|ATKINS|STANTEC|TETRA TECH|\bGIZ\b|KNIGHT PIESOLD|ZUTARI|AURECON|NIRAS|\bCOWI\b|RAMBOLL|CHEMONICS|"
                  r"BAKER TILLY|GRANT THORNTON|\bBDO\b|MAZARS|FORVIS|EPTISA|NIPPON|HUAWEI|SINOHYDRO|CHINA \w+ (ENGINEERING|CONSTRUCTION)", re.I)
@@ -165,7 +182,7 @@ def parse_notice(n):
         "winner": w.get("firm", ""), "winner_cc": w.get("firm_cc", ""), "currency": w.get("currency", ""), "amount": w.get("amount"),
         "rejected": sum(1 for b in bids if b["role"] == "rejected"),
         "admin_rejected": sum(1 for b in bids if b["role"] == "rejected" and ADMIN_REASON.search(b["reason"])),
-        "foreign_win": 1 if any(b["firm_cc"] and b["firm_cc"] != ncc and b["firm_cc"] not in COUNTRIES for b in won) else 0,
+        "foreign_win": 1 if any(b["firm_cc"] and b["firm_cc"] != ncc and b["firm_cc"] not in LEAD_COUNTRIES for b in won) else 0,
         "url": NOTICE_URL + urllib.parse.quote(str(n.get("id", ""))),
     }
     return award, bids
@@ -191,10 +208,21 @@ def fetch_notices(since, countries=COUNTRIES, getter=None, pause=1.0):
     return out
 
 
+def countries_for_run(day=None, extra=12):
+    """Core 13 markets every run, plus a rotating slice of the wider lead pool so coverage keeps growing without long runtimes."""
+    day = day or dt.date.today()
+    pool = [cc for cc in EXTRA_LEAD_COUNTRIES if cc not in COUNTRIES]
+    if extra <= 0 or not pool:
+        return dict(COUNTRIES)
+    start = day.toordinal() % len(pool)
+    picked = [pool[(start + i) % len(pool)] for i in range(min(extra, len(pool)))]
+    return {**COUNTRIES, **{cc: EXTRA_LEAD_COUNTRIES[cc] for cc in picked}}
+
+
 # ------------------------------------------------------------------ leads
 def lead_for(award, bid):
     """A local firm that bid -> a lead row (or None)."""
-    if bid["firm_cc"] not in COUNTRIES or not bid["org"] or BIG.search(bid["firm"]):
+    if bid["firm_cc"] not in LEAD_COUNTRIES or not bid["org"] or BIG.search(bid["firm"]):
         return None
     note = {"t": H.clip(award["title"], 160), "c": award["country"], "d": award["day"], "n": award["bidders"], "r": bid["role"],
             "m": award["method"], "u": award["url"], "k": 1 if award["method"] in CONSULTING else 0, "j": 1 if JV.search(bid["firm"]) else 0, "x": 0}
@@ -315,7 +343,7 @@ def verify_site(name, cc, site, getter):
         home = getter(root)
     except Exception:
         return "", ""
-    country_ok = dom.endswith(CCTLD.get(cc, "#")) or COUNTRIES.get(cc, "#").lower() in visible_text(home).lower()
+    country_ok = dom.endswith(CCTLD.get(cc, "#")) or LEAD_COUNTRIES.get(cc, "#").lower() in visible_text(home).lower()
     if not country_ok:
         return "", ""
     pages = [(root, home)]
@@ -369,13 +397,20 @@ def search_urls(query, getter=http_text):
 def osm_lookup(name, cc, poster=None):
     """An OpenStreetMap listing with this exact name (with or without Ltd/Limited) in this country, via Nominatim
     (about 0.5 s a query; the usage policy asks for at most 1 a second and a real User-Agent)."""
+    global _NOM_LAST
     base = re.sub(r"\s+(ltd|limited|pty ltd|\(pty\) ltd|plc|llc)\.?$", "", name, flags=re.I).strip()
     want = {name.lower(), base.lower()}
+    real_nominatim = poster is None
     poster = poster or (lambda q: H.http_json("https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(
         {"q": q, "countrycodes": cc.lower(), "format": "jsonv2", "extratags": 1, "limit": 5}),
-        headers={"User-Agent": "DeskOS award-radar (deskos@atomicmail.io)"}, tries=1, timeout=12))
+        headers={"User-Agent": "Bidfold award-radar (simalidudu@gmail.com)"}, tries=1, timeout=12))
     try:
-        time.sleep(1.1)
+        if real_nominatim:
+            with _NOM_LOCK:
+                wait = 1.05 - (time.monotonic() - _NOM_LAST)
+                if wait > 0:
+                    time.sleep(wait)
+                _NOM_LAST = time.monotonic()
         res = poster(base or name)
     except Exception:
         return "", "", ""
@@ -446,6 +481,15 @@ def guess_site(name, cc, getter=http_text, resolve=None):
 
 
 def find_contact(name, cc, getter=http_text, poster=None, searcher=None, guesser=None):
+    tried_guess = False
+    if poster is None and guesser is None:
+        tried_guess = True
+        try:
+            em, site, page = guess_site(name, cc, getter)
+            if em:
+                return {"email": em, "website": site, "how": "guess", "page": page}
+        except Exception:
+            pass
     em, web, src = osm_lookup(name, cc, poster)
     if em:
         return {"email": em, "website": web, "how": "osm", "page": src}
@@ -453,13 +497,14 @@ def find_contact(name, cc, getter=http_text, poster=None, searcher=None, guesser
         em, page = verify_site(name, cc, web, getter)
         if em:
             return {"email": em, "website": web, "how": "osm-site", "page": page}
-    try:
-        em, site, page = (guesser or guess_site)(name, cc, getter)
-    except Exception:
-        em = ""
-    if em:
-        return {"email": em, "website": site, "how": "guess", "page": page}
-    for u in (searcher or search_urls)(f'"{name}" {COUNTRIES.get(cc, "")}')[:4]:
+    if not tried_guess:
+        try:
+            em, site, page = (guesser or guess_site)(name, cc, getter)
+        except Exception:
+            em = ""
+        if em:
+            return {"email": em, "website": site, "how": "guess", "page": page}
+    for u in (searcher or search_urls)(f'"{name}" {LEAD_COUNTRIES.get(cc, "")}')[:4]:
         if not u.startswith("http") or SKIP_DOMAINS.search(domain_of(u)):
             continue
         if not site_matches(name, domain_of(u)):
@@ -533,7 +578,7 @@ def write(db, parsed, added):
 def stats(db):
     """The headline numbers the pages and first touches quote (last 365 days, local firms only)."""
     since = (dt.date.today() - dt.timedelta(days=365)).isoformat()
-    ccs = ",".join(H.sql_lit(c) for c in COUNTRIES)
+    ccs = ",".join(H.sql_lit(c) for c in LEAD_COUNTRIES)
     r = db.q(f"SELECT COUNT(DISTINCT b.firm_id) AS firms, COUNT(DISTINCT CASE WHEN w.firm_id IS NULL THEN b.firm_id END) AS no_win "
              f"FROM award_bids b JOIN awards a ON a.notice_id = b.notice_id "
              f"LEFT JOIN (SELECT DISTINCT b2.firm_id FROM award_bids b2 JOIN awards a2 ON a2.notice_id = b2.notice_id WHERE b2.role = 'won' AND a2.day >= '{since}') w ON w.firm_id = b.firm_id "
@@ -547,13 +592,18 @@ def stats(db):
     out = {"day": dt.date.today().isoformat(), "since": since, "firms": int(r.get("firms") or 0), "no_win": int(r.get("no_win") or 0),
            "notices": int(s.get("notices") or 0), "rejected": rej, "admin_pct": round(100 * int(s.get("admin") or 0) / rej) if rej else 0,
            "tech_pct": round(100 * int(t.get("n") or 0) / rej) if rej else 0, "foreign_wins": int(s.get("foreign_wins") or 0),
-           "avg_bidders": s.get("avg_bidders") or 0, "countries": len(COUNTRIES), "by_cc": by_cc}
+           "avg_bidders": s.get("avg_bidders") or 0, "countries": len(LEAD_COUNTRIES), "by_cc": by_cc}
     db.q("INSERT INTO settings (k, v, updated_at) VALUES ('award_stats', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at",
          [json.dumps(out), dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")])
     return out
 
 
-def discover(db, limit, finder=find_contact, now=None, budget=150):
+def discover_contact(name, cc):
+    """Fast published-site contact lookup for bulk discovery (skips 1 req/s Nominatim, which had 0% hit rate on WB bidders)."""
+    return find_contact(name, cc, poster=lambda _q: [])
+
+
+def discover(db, limit, finder=discover_contact, now=None, budget=420, workers=10):
     """Look up published contacts for up to `limit` award leads not tried yet (consultancies and newest bids first)."""
     rows = db.q("SELECT lead_id, name, country_code, note FROM leads WHERE source = 'wb_award' AND status = 'no_email' AND json_valid(note) "
                 "AND COALESCE(json_extract(note, '$.x'), 0) = 0 ORDER BY json_extract(note, '$.k') DESC, json_extract(note, '$.d') DESC LIMIT ?", [limit])[0]["results"]
@@ -561,19 +611,45 @@ def discover(db, limit, finder=find_contact, now=None, budget=150):
     found = 0
     start = time.monotonic()
     tried = 0
-    for r in rows:
-        if time.monotonic() - start > budget:
-            break  # the rest wait for the next run, untouched
+
+    def save(r, c):
+        nonlocal tried, found
         tried += 1
-        try:
-            c = finder(r["name"], r["country_code"])
-        except Exception:
-            c = {"email": "", "website": "", "how": "", "page": ""}
         email = c.get("email", "") if EMAIL.fullmatch(c.get("email", "") or "-") else ""
         found += bool(email)
         db.q("UPDATE leads SET email = ?, website = CASE WHEN ? != '' THEN ? ELSE website END, status = ?, "
              "note = json_set(note, '$.x', 1, '$.h', ?, '$.p', ?), updated_at = ? WHERE lead_id = ?",
              [email, c.get("website", ""), c.get("website", ""), "new" if email else "no_email", c.get("how", ""), H.clip(c.get("page", ""), 200), now, r["lead_id"]])
+
+    def lookup_one(r):
+        if time.monotonic() - start > budget:
+            return None
+        try:
+            return r, finder(r["name"], r["country_code"])
+        except Exception:
+            return r, {"email": "", "website": "", "how": "", "page": ""}
+
+    if len(rows) <= 1 or workers <= 1:
+        for r in rows:
+            item = lookup_one(r)
+            if item is None:
+                break
+            save(*item)
+        return tried, found
+
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+    try:
+        futs = [pool.submit(lookup_one, r) for r in rows]
+        for f in concurrent.futures.as_completed(futs, timeout=budget + 10):
+            item = f.result()
+            if item is not None:
+                save(*item)
+            if time.monotonic() - start > budget:
+                break
+    except concurrent.futures.TimeoutError:
+        pass
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
     return tried, found
 
 
@@ -581,10 +657,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--since-days", type=int, default=4)
     ap.add_argument("--lookups", type=int, default=15, help="contact lookups per run (each is 1 to 4 small requests)")
+    ap.add_argument("--extra-countries", type=int, default=12, help="rotating slice of the wider lead pool fetched on top of the core 13 markets")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     since = (dt.date.today() - dt.timedelta(days=a.since_days)).isoformat()
-    notices = fetch_notices(since)
+    notices = fetch_notices(since, countries=countries_for_run(dt.date.today(), extra=a.extra_countries))
     parsed = [parse_notice(n) for n in notices]
     print(f"awards: {len(notices)} notices since {since}, {sum(len(b) for _, b in parsed)} named bids", flush=True)
     if a.dry_run:

@@ -70,7 +70,7 @@ export function makePdf({ title = "", subtitle = "", accent = "#1f3a5f", section
     kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`));
   });
   objs[pagesId - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(" ")}] /Count ${kids.length} >>`;
-  const info = add(`<< /Title (${esc(pdfSafe(title))}) /Producer (Jacaranda Labs) >>`);
+  const info = add(`<< /Title (${esc(pdfSafe(title))}) /Producer (Coldcode SI Labs) >>`);
   const catalog = add(`<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
   let out = "%PDF-1.4\n";
   const offs = [];

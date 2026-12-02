@@ -1,9 +1,13 @@
-// DeskOS catalog: regions, desks and plans. Everything here describes what the code actually does.
+// Bidfold catalog: regions, desks and plans. Everything here describes what the code actually does.
 import CALCS from "./calculators.json" with { type: "json" };
 import COUNTRIES from "./countries.json" with { type: "json" };
 import SOURCES from "./sources.json" with { type: "json" };
 
-export const VERSION = "1.2.0";
+export const VERSION = "2.0.0";
+
+// One brand, one company. Bidfold is the product; Coldcode SI Labs (Harare, Zimbabwe) is the company behind it.
+export const BRAND = { name: "Bidfold", company: "Coldcode SI Labs", city: "Harare", country: "Zimbabwe",
+  address: "Coldcode SI Labs, Harare, Zimbabwe", support: "bidfold@atomicmail.io" };
 
 // Seven regions plus GLOBAL (notices that cover several countries). Every economy in countries.json belongs to one.
 const REGION_LABELS = {
@@ -52,8 +56,31 @@ export const SOURCES_NOT_YET = [
   ["Uganda (eGP)", "notices only render in a browser"],
 ];
 
-// What each plan reads from the shared notice table. Pro and the Bid Desk choose regions and sources.
-export const FEED = { free: { regions: 1, per_day: 10 }, pro: { regions: REGION_IDS.length, per_day: 40 } };
+// What each plan reads from the shared notice table. Every paid package chooses regions and sources.
+export const FEED = {
+  free: { regions: 1, per_day: 10, sources: 0 },
+  pro: { regions: REGION_IDS.length, per_day: 40, sources: "choose" },
+  bid_desk: { regions: REGION_IDS.length, per_day: 80, sources: "choose" },
+  complete: { regions: REGION_IDS.length, per_day: 120, sources: "choose" },
+};
+// How much a desk may keep in its signals list, and what each package is allowed to open.
+export const SIGNAL_LIMIT = { free: 25, pro: 200, bid_desk: 1000, complete: 5000 };
+export const PLAN_RANK = { free: 0, pro: 1, bid_desk: 2, complete: 3 };
+export function atLeast(plan, need) {
+  return (PLAN_RANK[plan] === undefined ? 0 : PLAN_RANK[plan]) >= (PLAN_RANK[need] === undefined ? 0 : PLAN_RANK[need]);
+}
+// What a package opens. One table, used by the pages, the desk API and the cron.
+export const ENTITLEMENTS = {
+  regions_all: "pro", sources_choose: "pro", keyword_sources: "pro", awards_year: "pro", subcontract_radar: "pro",
+  readiness_pack: "pro", digest: "pro", auto_score: "pro", csv_export: "pro", byok_sources: "pro",
+  memo_month: "bid_desk", bid_check_month: "bid_desk", win_loss_report: "bid_desk", onboarding_call: "bid_desk",
+  memos_six: "complete", bid_checks_six: "complete", source_onboarding: "complete", saved_rates: "complete", strategy_call: "complete",
+};
+export function can(plan, what) {
+  return atLeast(plan, ENTITLEMENTS[what] || "free");
+}
+// Monthly service allowances inside each package (0 = not included).
+export const ALLOWANCE = { memo: { free: 0, pro: 0, bid_desk: 1, complete: 6 }, bid_check: { free: 0, pro: 0, bid_desk: 1, complete: 6 } };
 
 // feed: what arrives in the desk automatically. Only the tender desk has a real public feed today.
 export const DESKS = {
@@ -81,48 +108,83 @@ export const DESKS = {
     audience: "engineering, environmental and social, and donor advisory firms",
     examples: ["bill of quantities stress tests", "QCBS score simulation", "liquidated damages exposure"],
     feed: "tenders",
-    feed_note: "Open tenders from 13 public sources (World Bank, UN agencies, UNDP, EBRD, the EU's TED, and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia), read once a day. The free desk follows one region, your own country first; Pro follows the regions and sources you choose. Contract awards are left out.",
+    feed_note: "Open tenders from every live public source (World Bank, UN agencies, UNDP, EBRD, the EU's TED, and national portals in the UK, South Africa, Kenya, Canada, Australia, New Zealand and Colombia), read once a day. The free desk follows one region, your own country first; every paid package follows the regions and sources you choose. Contract awards are left out of the tender feed.",
     calculators: CALCS.tender_esg,
   },
 };
 
-// Plans. Free needs no payment. Pro is sold on Whop when WHOP_URL_PRO is set; until then the page says so.
+// Four packages, priced for what the product does today. All-in-one is Bidfold Complete: every feature, no exceptions.
 export const PLANS = {
   free: {
     id: "free",
-    name: "Free desk",
+    name: "Bidfold Free",
     price: "$0",
     features: [
-      "Ten working calculators for your trade, in the browser and as an Excel workbook",
+      "All 30 working calculators for your trade, in the browser and as an Excel workbook",
+      "Tender desk: open tenders from every live source for one region, your own country first, up to 10 new a day",
+      "Award Radar: who won public contracts in your country in the last 30 days, at what price, against how many bidders",
       "A signals list you fill yourself (up to 25 kept)",
       "Score signals with your own Gemini, Groq or OpenRouter key, 10 at a time",
-      "Tender desk: open tenders from all 13 sources for one region, your own country first, up to 10 new a day",
-      "Award Radar: who won public contracts in your country in the last 30 days, at what price, against how many bidders",
+      "The Monday tender email for your country",
     ],
   },
   pro: {
     id: "pro",
-    name: "DeskOS Pro",
-    price: "$19 a month",
+    name: "Bidfold Pro",
+    price: "$49 a month",
     features: [
-      "Everything in the free desk, with up to 200 signals kept",
+      "Everything in Free, with up to 200 signals kept",
       "Tender desk: every region you choose, the sources you choose and your keywords, up to 40 new a day",
-      "Award Radar for 18 countries and a full year: sector search, the price range of the evaluated bids, and the subcontract radar (foreign firms that just won in your country)",
-      "Cost to bid on the notice where the portal publishes it (bid security, fee), and Kenya's AGPO reserved tenders as a keyword",
+      "Award Radar for 18 countries and a full year: sector search, the price range of the evaluated bids, and the subcontract radar (firms from abroad that just won in your country)",
       "The Tender Readiness Pack included: compliance matrix, submission planner, key-expert CV template, technical proposal skeleton",
-      "Automatic daily scoring of new signals with your own AI key",
-      "A daily email when new matching notices arrive",
-      "CSV export of your signals",
+      "Automatic daily scoring of new signals with your own AI key, a daily digest email, and CSV export",
+      "Your own API keys for key-gated sources such as SAM.gov, kept sealed in your desk",
+    ],
+  },
+  bid_desk: {
+    id: "bid_desk",
+    name: "Bidfold Bid Desk",
+    price: "$190 a month",
+    features: [
+      "Everything in Pro, with up to 1,000 signals kept and up to 80 new notices a day",
+      "One Bid / No-Bid Memo a month on the tender you choose",
+      "One Bid Check a month: a person reads your bid pack before you submit",
+      "The subcontract dossier for your countries each month: firms from abroad that just won and will need local partners",
+      "A monthly win/loss report for your sector and countries: who won, at what prices, and why other bids fell",
+      "A 45-minute onboarding call in your first week, and priority answers to your emails",
+    ],
+  },
+  complete: {
+    id: "complete",
+    name: "Bidfold Complete",
+    price: "$399 a month",
+    features: [
+      "Every Bidfold feature, every desk, every region, every source: the all-in-one package",
+      "Six Bid / No-Bid Memos and six Bid Checks a month (one of each a week is enough for most firms)",
+      "Up to 5,000 signals kept and up to 120 new notices a day, across all three desks",
+      "Your own API keys for every key-gated source, including SAM.gov and any custom portal you have a key for",
+      "We wire one extra tender portal or OCDS feed for you, and keep it running",
+      "Your own rates saved into all 30 calculators and workbooks, so a quote takes minutes",
+      "A quarterly strategy call and a direct WhatsApp line to the person who runs your desk",
     ],
   },
 };
 
-// Everything DeskOS sells. Checkout is Whop: WHOP_URL_<ENV> is the checkout link, WHOP_PLAN_<ENV> the plan id(s).
+// Everything Bidfold sells. Checkout is Whop: WHOP_URL_<ENV> is the checkout link, WHOP_PLAN_<ENV> the plan id(s).
 // kind: plan = self-serve subscription; service = a person delivers it; download = files at once.
-// Services are delivered by the DeskOS owner, by hand, inside the stated time. Nothing here is automatic advice.
+// sell: false keeps a legacy product resolvable for old members without selling it again on the site.
 export const PRODUCTS = {
+  free: {
+    id: "free", env: "FREE", kind: "plan", billing: "none", usd: 0, price: "$0", name: "Bidfold Free", sell: false,
+    feeling: "Start here. Every calculator, the open tenders and the award prices, no card.",
+    who: "Any small firm that bids or quotes and wants to stop doing the sums at midnight.",
+    gets: PLANS.free.features,
+    when: "At once: your desk link arrives by email.",
+    promise: "No card, no trial clock. The paid packages add regions, depth and a person.",
+    path: "/start",
+  },
   pro: {
-    id: "pro", env: "PRO", kind: "plan", billing: "renewal", usd: 19, price: "$19 a month", name: "DeskOS Pro",
+    id: "pro", env: "PRO", kind: "plan", billing: "renewal", usd: 49, price: "$49 a month", name: "Bidfold Pro",
     feeling: "Stop pricing blind. See who won, at what price, before you set yours.",
     who: "Small consulting firms and suppliers that bid on public and donor-funded work and want award prices, more regions and a daily email.",
     gets: PLANS.pro.features,
@@ -130,94 +192,64 @@ export const PRODUCTS = {
     promise: "Cancel in Whop at any time; you drop back to the free desk at the end of the month you paid for.",
   },
   bid_desk: {
-    id: "bid_desk", env: "BID_DESK", kind: "service", billing: "renewal", usd: 69, price: "$69 a month", name: "Bid Desk",
+    id: "bid_desk", env: "BID_DESK", kind: "plan", billing: "renewal", usd: 190, price: "$190 a month", name: "Bidfold Bid Desk",
     feeling: "A second pair of experienced eyes on every bid that matters, for less than one lost bid security.",
-    who: "Small engineering, environmental and social, and advisory firms and suppliers that bid on public and donor-funded work.",
-    gets: [
-      "DeskOS Pro included for as long as Bid Desk runs (Award Radar, the Pack, every region)",
-      "One Bid / No-Bid Memo a month on the tender you choose ($29 on its own)",
-      "One Bid Check a month: a person checks your bid pack before you submit ($39 on its own)",
-      "The subcontract radar for your countries: foreign firms that just won and will need local partners",
-      "A monthly win/loss report for your sector and countries: who won, at what prices, and why other bids fell",
-    ],
+    who: "Small engineering, environmental and social, and advisory firms and suppliers that bid on public and donor-funded work every month.",
+    gets: PLANS.bid_desk.features,
     when: "Intake form at once; your first report within 5 working days; each memo within 3 and each Bid Check within 2 working days of a complete request.",
     promise: "If the first month is not useful to you, say so before the second payment and we refund the first month.",
     intake: "bid",
-    // Approved 2026-11-05: founding price $49 a month for life for the first 5 firms (Whop promo, $20 off every renewal).
-    // Shown only once the Whop checkout exists; set BIDDESK_FOUNDING = "off" when the five places are taken.
-    founding: { code: "BIDDESK49", env: "BIDDESK_FOUNDING", text: "Founding offer for the first 5 firms: $49 a month for as long as you stay, with code BIDDESK49 at checkout." },
   },
+  complete: {
+    id: "complete", env: "COMPLETE", kind: "plan", billing: "renewal", usd: 399, price: "$399 a month", name: "Bidfold Complete",
+    feeling: "Everything Bidfold can do, on every desk, with a person a message away. Nothing held back.",
+    who: "Firms that bid for a living, work several markets at once, and want their own sources, their own rates and weekly human review.",
+    gets: PLANS.complete.features,
+    when: "Intake form at once; onboarding call within 5 working days; memos within 3 and Bid Checks within 2 working days of a complete request.",
+    promise: "If the first month is not useful to you, say so before the second payment and we refund it, no argument.",
+    intake: "complete",
+  },
+  // Legacy one-off services. Kept so old Whop purchases still resolve and deliver, never sold on the site again:
+  // the same work is now inside Bid Desk and Complete.
   memo: {
-    id: "memo", env: "MEMO", kind: "service", billing: "one_time", usd: 29, price: "$29 once", name: "Bid / No-Bid Memo",
-    feeling: "One tender, one clear answer. Decide before the deadline decides for you.",
-    who: "Any firm looking at one tender and unsure whether it is worth the effort.",
-    gets: [
-      "A written memo (1 to 2 pages) on one tender you send us: any public or donor-funded tender with documents",
-      "What the client really asks for, in plain words",
-      "Eligibility and qualification check against what you tell us about your firm",
-      "How proposals will be scored, the effort it will take, the risks, and a clear bid / no-bid with reasons",
-      "What similar contracts in that country went for, and how many firms bid, from the award notices",
-    ],
-    when: "Within 3 working days of a complete intake form.",
-    promise: "If the memo arrives late, you get your money back and keep the memo.",
-    intake: "memo",
+    id: "memo", env: "MEMO", kind: "service", billing: "one_time", usd: 29, price: "$29 once", name: "Bid / No-Bid Memo", sell: false,
+    feeling: "One tender, one clear answer.", who: "A firm looking at one tender.", gets: ["A written bid / no-bid memo on one tender."],
+    when: "Within 3 working days of a complete intake form.", promise: "Included in Bid Desk and Complete.", intake: "memo",
   },
   bid_check: {
-    id: "bid_check", env: "BID_CHECK", kind: "service", billing: "one_time", usd: 39, price: "$39 once", name: "Bid Check",
-    feeling: "Find the missing signature before the evaluation committee does.",
-    who: "Any firm about to submit a bid or proposal for a public or donor-funded tender.",
-    gets: [
-      "A person reads your bid pack against the tender's own instructions and data sheet",
-      "Completeness and eligibility: every form, certificate, power of attorney and signature the tender asks for",
-      "Bid security and validity: amount, wording, issuer and dates against what the tender requires",
-      "Key-expert CVs against the funder's format and the terms of reference, and the methodology against what will be scored",
-      "A written list of what to fix, most serious first",
-    ],
-    when: "Within 2 working days of a complete intake form (send it at least 3 working days before the deadline).",
-    promise: "If the list arrives late, you get your money back and keep the list.",
-    intake: "check",
+    id: "bid_check", env: "BID_CHECK", kind: "service", billing: "one_time", usd: 39, price: "$39 once", name: "Bid Check", sell: false,
+    feeling: "Find the missing signature before the evaluator does.", who: "A firm about to submit.", gets: ["A person reads your bid pack against the tender."],
+    when: "Within 2 working days of a complete intake form.", promise: "Included in Bid Desk and Complete.", intake: "check",
   },
   setup: {
-    id: "setup", env: "SETUP", kind: "service", billing: "one_time", usd: 39, price: "$39 once", name: "Desk Setup",
-    feeling: "Forty-five minutes, and your desk works the way your firm works.",
-    who: "Firms that want DeskOS running properly from day one without reading a guide.",
-    gets: [
-      "A 45-minute video or WhatsApp call at a time you choose",
-      "Your desk, keywords, assets and AI key set up with you",
-      "The calculators and Excel workbook walked through with your own numbers",
-      "A written summary of what we set and what to do next",
-    ],
-    when: "Call within 5 working days of your intake form.",
-    promise: "If the call does not happen within 5 working days for reasons on our side, you get your money back.",
-    intake: "setup",
+    id: "setup", env: "SETUP", kind: "service", billing: "one_time", usd: 39, price: "$39 once", name: "Desk Setup", sell: false,
+    feeling: "Forty-five minutes, and your desk works the way your firm works.", who: "A firm that wants help on day one.", gets: ["A 45-minute call to set up your desk."],
+    when: "Within 5 working days of your intake form.", promise: "Included in Bid Desk and Complete.", intake: "setup",
   },
   pack: {
-    id: "pack", env: "PACK", kind: "download", billing: "one_time", usd: 9, price: "$9 once", name: "Tender Readiness Pack",
-    feeling: "The four documents that stop the 2 a.m. scramble before a submission.",
-    who: "Anyone preparing a proposal for a public or donor-funded tender.",
-    gets: [
-      "Compliance matrix workbook: every requirement, owner and status in one place",
-      "Submission planner: works backwards from your deadline, with a clarifications log",
-      "Key expert CV template with an adequacy-for-the-assignment table",
-      "Technical proposal skeleton with prompts for every section",
-    ],
-    when: "Download links by email the moment Whop confirms payment.",
-    promise: "If a file does not open, reply and we send it again or refund you.",
+    id: "pack", env: "PACK", kind: "download", billing: "one_time", usd: 9, price: "$9 once", name: "Tender Readiness Pack", sell: false,
+    feeling: "The four documents that stop the 2 a.m. scramble.", who: "Anyone preparing a proposal.", gets: ["Compliance matrix, submission planner, key-expert CV template, proposal skeleton."],
+    when: "Included in Pro, Bid Desk and Complete.", promise: "Included in Pro and above.",
   },
 };
+export const SELLABLE = Object.keys(PRODUCTS).filter((id) => PRODUCTS[id].sell !== false);
+
+// The all-in-one promise, in one line, for pages and emails.
+export const ALL_IN_ONE = "Bidfold Complete";
+
 export const PRODUCT_IDS = Object.keys(PRODUCTS);
 
 // Free things anyone can take, no card: the flowers.
 export const FREEBIES = [
   { id: "tenders", title: "Open tenders, by country", path: "/tenders", what: "Open tenders from 13 public sources for 217 countries and territories, read once a day. No sign-up." },
   { id: "weekly", title: "The Monday tender email", path: "/tenders#weekly", what: "One email a week with the open notices for your country. Confirm once, leave with one click." },
-  { id: "scorecard", title: "Bid / No-Bid Scorecard (Excel)", path: "/files/DeskOS-bid-no-bid-scorecard.xlsx", what: "Twelve honest questions that tell you whether a tender deserves your best people." },
+  { id: "scorecard", title: "Bid / No-Bid Scorecard (Excel)", path: "/files/Bidfold-bid-no-bid-scorecard.xlsx", what: "Twelve honest questions that tell you whether a tender deserves your best people." },
   { id: "checklist", title: "Tender readiness checklist", path: "/free/tender-checklist", what: "What to have ready before the notice you want appears." },
   { id: "landed", title: "Landed cost cheat sheet", path: "/free/landed-cost", what: "Duty, VAT, demurrage: the order of the sums, so no cost ambushes your margin." },
   { id: "safari", title: "Safari quote margin cheat sheet", path: "/free/safari-margin", what: "Commission, park fees, levies and currency: price a trip so the profit survives it." },
-  { id: "calculators", title: "30 working calculators", path: "/start", what: "Ten for each trade, in the browser and in Excel, with the formula beside every result." },
+  { id: "calculators", title: "30 working calculators", path: "/calculators", what: "Ten for each trade, working in the browser with the formula beside every result, and in Excel." },
+  { id: "hub", title: "Everything free, in one place", path: "/free", what: "The calculators, the cheat sheets, the scorecard, the Monday email and the open-tender pages." },
 ];
-export const SIGNAL_LIMIT = { free: 25, pro: 200 };
 
 export const AI_PROVIDERS = {
   gemini: { label: "Google Gemini", signup: "https://aistudio.google.com/app/apikey", model: "gemini-flash-latest", note: "Free tier with a Google account. Create a key in Google AI Studio." },

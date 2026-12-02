@@ -1,4 +1,4 @@
-// Bring-your-own-key AI scoring. Calls the buyer's own provider with their own key; DeskOS never
+// Bring-your-own-key AI scoring. Calls the buyer's own provider with their own key; Bidfold never
 // pays for or substitutes a model. One request scores up to 10 signals.
 import { AI_PROVIDERS, DESKS } from "./catalog.js";
 import { clip } from "./lib.js";
@@ -21,7 +21,7 @@ async function call(provider, key, prompt, opts = {}) {
   } else {
     const url = provider === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions";
     const headers = { "Content-Type": "application/json", Authorization: `Bearer ${key}` };
-    if (provider === "openrouter") { headers["HTTP-Referer"] = "https://deskos.bidfold.workers.dev"; headers["X-Title"] = "DeskOS"; }
+    if (provider === "openrouter") { headers["HTTP-Referer"] = "https://deskos.bidfold.workers.dev"; headers["X-Title"] = "Bidfold"; }
     r = await fetcher(url, { method: "POST", headers, body: JSON.stringify({ model: p.model, temperature: 0.2, max_tokens: opts.maxTokens || 1500, messages: [{ role: "user", content: prompt }] }) });
   }
   const raw = await r.text();

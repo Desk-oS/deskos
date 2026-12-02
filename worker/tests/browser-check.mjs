@@ -59,7 +59,7 @@ const B = "http://127.0.0.1:8789";
 try {
   // landing and sign-up
   await page.goto(B + "/");
-  check((await page.title()).includes("DeskOS"), "landing renders");
+  check((await page.title()).includes("Bidfold"), "landing renders");
   await shot("1-landing");
   await page.goto(B + "/start?desk=tender_esg");
   await page.fill("#f-firm", "Browser Test Engineering");

@@ -2,7 +2,7 @@
 """mediakit: the press's image engine. Every post on every rail ships with an image rendered here, in the runner, for $0.
 
 Brand-agnostic: colours, wordmark, tagline, footer and fonts come from a brand file (press/brand.json), so the same
-engine serves any Jacaranda Labs business. It draws only what it is given (real counts, real notice titles and
+engine serves any Coldcode SI Labs business. It draws only what it is given (real counts, real notice titles and
 deadlines, the post's own headline), so a card can never say something the post doesn't.
 
 Layouts

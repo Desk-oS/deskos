@@ -90,7 +90,7 @@ export function wbPayload() {
 export function req(url, init = {}) {
   return new Request(url.startsWith("http") ? url : "https://deskos.test" + url, init);
 }
-export const adminHeaders = (env) => ({ "X-DeskOS-Admin-Token": env.DESKOS_ADMIN_TOKEN, "Content-Type": "application/json" });
+export const adminHeaders = (env) => ({ "X-Bidfold-Admin-Token": env.DESKOS_ADMIN_TOKEN, "Content-Type": "application/json" });
 
 export async function signWhop(secret, id, ts, body) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);

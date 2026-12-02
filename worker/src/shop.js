@@ -18,12 +18,12 @@ function planIds(env, id) {
   return String(env[`WHOP_PLAN_${PRODUCTS[id].env}`] || "").split(",").map((x) => x.trim()).filter(Boolean);
 }
 
-// Which DeskOS product a Whop event is about. Order of evidence: product metadata set by
+// Which Bidfold product a Whop event is about. Order of evidence: product metadata set by
 // scripts/whop/provision (deskos_product), then plan ids from WHOP_PLAN_<ENV>. With no plan ids
 // configured at all, any paid event means Pro (the original single-product behaviour).
 export function resolveProduct(env, d = {}) {
   const metas = [d.metadata, d.product && d.product.metadata, d.plan && d.plan.metadata, d.membership && d.membership.metadata, d.access_pass && d.access_pass.metadata];
-  for (const m of metas) if (m && m.deskos_product) return PRODUCTS[m.deskos_product] ? m.deskos_product : ""; // "free" or unknown: never a paid product
+  for (const m of metas) if (m && m.deskos_product) return m.deskos_product !== "free" && PRODUCTS[m.deskos_product] ? m.deskos_product : ""; // "free" or unknown: never a paid product (legacy one-offs still resolve and deliver)
   const planId = String(d.plan_id || (d.plan && d.plan.id) || (d.membership && d.membership.plan_id) || "");
   let anyConfigured = false;
   for (const id of Object.keys(PRODUCTS)) {
@@ -84,7 +84,7 @@ function supportLine(env) {
   if (env.SUPPORT_WHATSAPP) parts.push(`WhatsApp ${env.SUPPORT_WHATSAPP}`);
   return parts.length ? `If anything is unclear: ${parts.join(" or ")}, or simply reply to this email.` : "If anything is unclear, simply reply to this email.";
 }
-const signer = (env) => clip(env.SENDER_NAME || "The DeskOS team", 60);
+const signer = (env) => clip(env.SENDER_NAME || "The Bidfold team", 60);
 
 // The email a buyer gets right after paying for a service or the pack.
 export async function sendOrderEmail(env, ctx, order, opts = {}) {
@@ -96,7 +96,7 @@ export async function sendOrderEmail(env, ctx, order, opts = {}) {
     subject = "Your Tender Readiness Pack is ready";
     lines = [
       "Hello,", "",
-      "Thank you for buying the DeskOS Tender Readiness Pack. Your four files are here (keep the link; it is yours):", "",
+      "Thank you for buying the Bidfold Tender Readiness Pack. Your four files are here (keep the link; it is yours):", "",
       link, "",
       "Start with the compliance matrix the day you open a tender. It is the quiet difference between \"I think we covered everything\" and knowing it.",
     ];
@@ -104,16 +104,16 @@ export async function sendOrderEmail(env, ctx, order, opts = {}) {
     subject = `${p.name}: one short form and we start`;
     lines = [
       "Hello,", "",
-      `Thank you for choosing ${p.name}. From here, a person at DeskOS takes it on.`, "",
+      `Thank you for choosing ${p.name}. From here, a person at Bidfold takes it on.`, "",
       "Please fill in the short intake form so we work on exactly what matters to your firm:", "",
       link, "",
       `What happens next: ${p.when}`,
       `Our promise: ${p.promise}`,
     ];
     if (opts.deskLink) lines.push("", "Your desk (now on Pro while Bid Desk runs):", opts.deskLink);
-    if (opts.noDesk) lines.push("", `Bid Desk includes DeskOS Pro. Create your free desk with this same email and it starts on Pro by itself: ${publicUrl(env)}/start?desk=tender_esg`);
+    if (opts.noDesk) lines.push("", `Bid Desk includes Bidfold Pro. Create your free desk with this same email and it starts on Pro by itself: ${publicUrl(env)}/start?desk=tender_esg`);
   }
-  lines.push("", supportLine(env), "", signer(env), "DeskOS");
+  lines.push("", supportLine(env), "", signer(env), "Bidfold");
   return mail.sendNow(env, ctx, { to: order.email, subject, body: lines.join("\n"), kind: "licence", ref: order.order_id });
 }
 
@@ -149,7 +149,7 @@ export const INTAKE = {
     { k: "desk", label: "Which desk", req: true, hint: "tender, customs/freight/IP, or DMC/safari" },
     { k: "times", label: "Three times that suit you for a 45-minute call", req: true, hint: "with your time zone" },
     { k: "channel", label: "Video link or WhatsApp number" },
-    { k: "goal", label: "What should DeskOS do for your firm?", area: true },
+    { k: "goal", label: "What should Bidfold do for your firm?", area: true },
   ],
 };
 
@@ -171,7 +171,7 @@ export async function saveIntake(env, ctx, order, body) {
   if (owner && mail.mailArmed(env)) {
     const text = [`New ${p.name} intake from ${order.email} (order ${order.order_id}).`, `Promise: ${p.when}`, "",
       ...fields.map((f) => `${f.label}:\n${data[f.k] || "-"}\n`), `Deliver from the console: ${publicUrl(env)}/admin (Orders tab).`].join("\n");
-    await mail.sendNow(env, ctx, { to: owner, subject: `[DeskOS] ${p.name} intake: ${clip(data.firm, 60)}`, body: text, kind: "notice", ref: order.order_id });
+    await mail.sendNow(env, ctx, { to: owner, subject: `[Bidfold] ${p.name} intake: ${clip(data.firm, 60)}`, body: text, kind: "notice", ref: order.order_id });
   }
   return { ok: true, message: "Thank you. We have everything we need and the clock on our promise has started. You will hear from us by email." };
 }
@@ -189,7 +189,7 @@ export async function deliver(env, ctx, order, title, body) {
   if (mail.mailArmed(env)) {
     const link = await orderLink(env, order);
     emailed = Boolean(await mail.sendNow(env, ctx, { to: order.email, subject: `${PRODUCTS[order.product].name}: ${t}`, kind: "notice", ref: order.order_id,
-      body: ["Hello,", "", b, "", "---", `This is also saved on your order page: ${link}`, "", supportLine(env), "", signer(env), "DeskOS"].join("\n") }));
+      body: ["Hello,", "", b, "", "---", `This is also saved on your order page: ${link}`, "", supportLine(env), "", signer(env), "Bidfold"].join("\n") }));
   }
   return { ok: true, emailed };
 }
@@ -227,7 +227,7 @@ export async function subscribe(env, ctx, body) {
     "Hello,", "",
     `Someone (we hope you) asked for a short Monday email with the open tenders in ${countryName(cc)}, gathered from ${SOURCE_COUNT} public sources (World Bank, UN agencies, the EU's TED and national portals).`, "",
     "One click confirms it:", await subLink(env, email, "confirm"), "",
-    "If it was not you, ignore this message and nothing more will arrive.", "", "DeskOS"].join("\n") });
+    "If it was not you, ignore this message and nothing more will arrive.", "", "Bidfold"].join("\n") });
   return { ok: true, message: "Almost there: we sent you one email. Click the link inside to confirm." };
 }
 
@@ -249,7 +249,7 @@ export function weeklyBody(cc, notices, keywords, links) {
   for (const n of notices) lines.push(`- ${n.title}${n.deadline ? ` (closes ${n.deadline})` : ""}`, `  ${[sourceShort(n.source || "worldbank"), n.org].filter(Boolean).join(" · ")}. ${n.url}`, "");
   lines.push("Before you open one, ask the hard question first: does it deserve your best people? The free scorecard helps:", links.scorecard, "",
     "Want these every morning, filtered for your sectors, with calculators and a place to track them? Your free desk:", links.start, "",
-    "---", `You get this because you confirmed the DeskOS Monday email for ${name}. Leave with one click: ${links.leave}`, "DeskOS");
+    "---", `You get this because you confirmed the Bidfold Monday email for ${name}. Leave with one click: ${links.leave}`, "Bidfold");
   return lines.join("\n");
 }
 
@@ -265,7 +265,7 @@ export async function weeklyDigests(env, opts = {}) {
     const list = await countryNotices(env, s.country_code, { limit: 20, keywords: s.keywords, fetch: opts.fetch });
     await env.DB.prepare("UPDATE subscribers SET last_sent = ? WHERE email = ?").bind(nowIso(), s.email).run();
     if (!list.length) { out.quiet++; continue; }
-    const body = weeklyBody(s.country_code, list, s.keywords, { scorecard: `${base}/files/DeskOS-bid-no-bid-scorecard.xlsx`, start: `${base}/start?desk=tender_esg&country=${s.country_code}`, leave: await subLink(env, s.email, "leave") });
+    const body = weeklyBody(s.country_code, list, s.keywords, { scorecard: `${base}/files/Bidfold-bid-no-bid-scorecard.xlsx`, start: `${base}/start?desk=tender_esg&country=${s.country_code}`, leave: await subLink(env, s.email, "leave") });
     const id = await mail.enqueue(env, { to: s.email, subject: `${list.length >= 20 ? "20+" : list.length} open tender${list.length === 1 ? "" : "s"} in ${countryName(s.country_code)} this week`, body, kind: "weekly", ref: "weekly" });
     if (id) out.queued++;
   }

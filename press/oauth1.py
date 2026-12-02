@@ -51,7 +51,7 @@ def auth_header(method: str, url: str, form: dict, ck: str, cs: str, token: str 
 
 def _post(url: str, header: str, form: dict | None = None) -> str:
     req = urllib.request.Request(url, data=urllib.parse.urlencode(form or {}).encode(), method="POST",
-                                 headers={"Authorization": header, "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "DeskOS-press/1.0"})
+                                 headers={"Authorization": header, "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "Bidfold-press/1.0"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return r.read().decode()
 

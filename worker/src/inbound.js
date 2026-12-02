@@ -1,5 +1,5 @@
 // Inbound mail classifier (owner 2026-11-04): a delivery error is NEVER a stop.
-// One set of rules for every Jacaranda Labs business (JS here; TS and Python ports carry the same tests).
+// One set of rules for every Coldcode SI Labs business (JS here; TS and Python ports carry the same tests).
 //   bounce : the address does not exist / was rejected      -> suppress; counts toward the bounce brake
 //   soft   : mailbox full, over quota, temporarily refused   -> end this lead's sequence quietly; counts as nothing
 //   gone   : inbox unmonitored, person has left, deactivated -> end this lead's sequence quietly; counts as nothing

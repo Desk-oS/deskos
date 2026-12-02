@@ -312,19 +312,62 @@ export function deskApp(CALC) {
     box.appendChild(row);
   }
 
+  // ---- Sources with your own keys (BYOK)
+  function renderSources() {
+    var box = clear(document.getElementById("sources"));
+    box.appendChild(el("h3", { text: "Your own tender sources and API keys" }));
+    box.appendChild(el("p", { class: "small muted", text: "Bidfold supplies the thirteen public sources. If you already have a key for a source the operator does not run, add it here: the key is sealed with your desk secret, never shown again, and only your desk uses it." }));
+    if (!(D.unit.caps && D.unit.caps.byok_sources)) {
+      box.appendChild(el("p", { class: "note small", text: "Your own source keys are included in Bidfold Pro and above. Everything else on this desk keeps working." }));
+    }
+    var saved = {};
+    (D.byok || []).forEach(function (k) { saved[k.source] = k; });
+    (D.byok_specs || []).forEach(function (spec) {
+      var state = saved[spec.id];
+      var keyIn = el("input", { type: "password", placeholder: state && state.saved ? "saved (paste a new one to replace)" : "paste your key", autocomplete: "off" });
+      var urlIn = spec.id === "ocds" ? el("input", { placeholder: "https://portal.example.gov/api/ocds/releases", value: (state && state.extra) || "" }) : null;
+      var out = el("div", { class: "small", style: "margin-top:6px" });
+      var card = el("div", { class: "card", style: "margin-bottom:12px" }, [
+        el("b", { text: spec.label }),
+        el("div", { class: "small muted", text: spec.about }),
+        el("ul", { class: "small muted" }, (spec.steps || []).map(function (x) { return el("li", { text: x }); })),
+        el("label", { text: spec.needs }), keyIn,
+      ]);
+      if (urlIn) { card.appendChild(el("label", { text: "Feed URL" })); card.appendChild(urlIn); }
+      var row = el("div", { class: "row", style: "margin-top:8px" });
+      row.appendChild(el("button", { class: "btn small", text: state && state.saved ? "Replace" : "Save", on: { click: function (e) {
+        e.target.disabled = true;
+        api("source_key_save", { source: spec.id, key: keyIn.value, extra: urlIn ? urlIn.value : "" }).then(function (j) { D.byok = j.byok; D.signals = j.signals || D.signals; keyIn.value = ""; renderSources(); renderSignals(); toast("Saved" + (j.added && j.added[spec.id] ? ": " + j.added[spec.id].added + " new notices" : "")); })
+          .catch(function (er) { e.target.disabled = false; fail(er); });
+      } } }));
+      if (state && state.saved) {
+        row.appendChild(el("button", { class: "btn small alt", text: "Test", on: { click: function (e) { e.target.disabled = true; api("source_key_test", { source: spec.id }).then(function (j) { e.target.disabled = false; out.textContent = "Works: " + j.test.found + " notices found just now."; }).catch(function (er) { e.target.disabled = false; out.textContent = er.message; }); } } }));
+        row.appendChild(el("button", { class: "btn small alt", text: "Fetch now", on: { click: function (e) { e.target.disabled = true; api("source_key_fetch", {}).then(function (j) { D.signals = j.signals || D.signals; renderSignals(); out.textContent = "Fetched."; e.target.disabled = false; }).catch(function (er) { e.target.disabled = false; out.textContent = er.message; }); } } }));
+        row.appendChild(el("button", { class: "btn small danger", text: "Remove", on: { click: function () { if (!confirm("Remove this key?")) return; api("source_key_remove", { source: spec.id }).then(function (j) { D.byok = j.byok; renderSources(); }).catch(fail); } } }));
+      }
+      card.appendChild(row); card.appendChild(out);
+      box.appendChild(card);
+    });
+    box.appendChild(el("p", { class: "small muted", text: "No key of your own? The public sources keep running. Nothing on this desk needs your key to work." }));
+  }
+
   // ---- plan
   function renderPlan() {
     var box = clear(document.getElementById("plan"));
-    var pro = D.unit.plan === "pro";
-    box.appendChild(el("h3", { text: pro ? "You are on Pro" : "You are on the free desk" }));
-    if (pro && D.unit.licence_expires) box.appendChild(el("p", { class: "small", text: "Paid until " + D.unit.licence_expires.slice(0, 10) + ". Each Whop renewal extends it." }));
-    var P = D.plans.pro;
-    box.appendChild(el("p", { text: P.name + " · " + P.price }));
-    box.appendChild(el("ul", {}, P.features.map(function (x) { return el("li", { text: x }); })));
-    if (!pro) {
-      if (D.whop_url) box.appendChild(el("p", {}, [el("a", { class: "btn", href: D.whop_url, target: "_blank", rel: "noopener", text: "Upgrade on Whop ↗" }), el("div", { class: "small muted", text: "Use the same email as this desk (" + D.unit.email + ") so it upgrades automatically." })]));
-      else box.appendChild(el("p", { class: "note small", text: "Pro checkout is not open yet. Your free desk keeps working in the meantime." }));
-    }
+    var paid = D.unit.plan && D.unit.plan !== "free";
+    var mine = D.plans[D.unit.plan] || D.plans.free;
+    box.appendChild(el("h3", { text: paid ? "You are on " + mine.name : "You are on the free desk" }));
+    if (paid && D.unit.licence_expires) box.appendChild(el("p", { class: "small", text: "Paid until " + D.unit.licence_expires.slice(0, 10) + ". Each Whop renewal extends it." }));
+    box.appendChild(el("p", { text: mine.name + " · " + mine.price }));
+    box.appendChild(el("ul", {}, mine.features.map(function (x) { return el("li", { text: x }); })));
+    (D.upgrade || []).filter(function (u) { return u.id !== "free" && u.url; }).forEach(function (u) {
+      box.appendChild(el("div", { class: "card", style: "margin:8px 0" }, [
+        el("b", { text: u.name + " · " + u.price }),
+        el("div", {}, [el("a", { class: "btn small", style: "margin-top:6px", href: u.url, target: "_blank", rel: "noopener", text: "Upgrade on Whop ↗" }),
+          el("div", { class: "small muted", text: "Use the same email as this desk (" + D.unit.email + ") so it switches on by itself." })]),
+      ]));
+    });
+    if (!paid) box.appendChild(el("p", { class: "note small", text: "Four packages: Free, Pro ($49), Bid Desk ($190) and Complete ($399, every feature). See them side by side at /plans." }));
     if (D.services && D.services.length) {
       box.appendChild(el("h3", { text: "When you want a person on it", style: "margin-top:22px" }));
       D.services.forEach(function (s) {
@@ -343,7 +386,7 @@ export function deskApp(CALC) {
     box.appendChild(el("button", { class: "btn alt", text: "Send me a fresh link", on: { click: function () { if (!confirm("The current link will stop working. Continue?")) return; api("relink").then(function (j) { toast(j.message); }).catch(fail); } } }));
   }
 
-  renderFeed(); renderSignalTools(); renderSignals(); renderCalcs(); renderProfile(); renderAi(); renderPlan();
+  renderFeed(); renderSignalTools(); renderSignals(); renderCalcs(); renderProfile(); renderAi(); renderSources(); renderPlan();
 }
 
 export function consoleApp() {
@@ -433,12 +476,40 @@ export function consoleApp() {
         pane.appendChild(card("Desks (" + (j.units || []).length + ")", [rows.length ? table(["Firm", "Desk", "Plan", "Use", "Last seen", ""], rows) : el("p", { class: "muted", text: "No desks yet." })]));
       });
     },
+    replies: function () {
+      // Warm replies: the only screen that matters when a prospect answers. Words, firm, tender, one click to Gmail.
+      return api("replies").then(function (j) {
+        clear(pane);
+        var c = j.counts || {};
+        pane.appendChild(card("Warm replies waiting for a person (" + (j.replies || []).length + ")", [
+          el("p", { text: "Replied " + (c.replied || 0) + " · answered and closed " + (c.done || 0) + " · contacted and quiet " + (c.contacted || 0) + " · leads with no email yet " + (c.no_email || 0) }),
+          el("p", { class: "small muted", text: "A reply means a human wrote back. Answer it from your own mailbox (the thread is there), then mark it answered here. Nothing is sent automatically from this screen." }),
+        ]));
+        var rows = (j.replies || []).map(function (r) {
+          return el("tr", {}, [
+            el("td", {}, [el("b", { text: r.name }), el("div", { class: "small muted", text: [r.city, r.country_code].filter(Boolean).join(", ") + " · " + r.desk })]),
+            el("td", { class: "small" }, [r.email, r.website ? el("div", {}, [el("a", { href: /^https?:/.test(r.website) ? r.website : "https://" + r.website, target: "_blank", rel: "noopener", text: r.website })]) : null]),
+            el("td", { class: "small" }, [r.words ? el("div", { text: r.words }) : el("div", { class: "muted", text: r.tender ? "Asked about: " + r.tender.title : "(reply could not be read: open it in Gmail)" }), r.tender && r.tender.url ? el("div", {}, [el("a", { href: r.tender.url, target: " _blank", rel: "noopener", text: "award notice" })]) : null, el("div", { class: "muted", text: String(r.updated_at || "").replace("T", " ").slice(0, 16) + " UTC" })]),
+            el("td", {}, [
+              r.gmail ? el("a", { class: "btn small", href: r.gmail, target: "_blank", rel: "noopener", text: "Open Gmail ↗" }) : null,
+              el("button", { class: "btn small alt", style: "margin:2px", text: "answered", on: { click: function () { api("replies/done", { lead_id: r.lead_id }).then(function () { toast("Marked answered"); views.replies(); }).catch(fail); } } }),
+              el("button", { class: "btn small alt", style: "margin:2px", text: "do not contact", on: { click: function () { api("leads/status", { lead_id: r.lead_id, status: "dnc" }).then(function () { toast("Suppressed"); views.replies(); }).catch(fail); } } }),
+            ]),
+          ]);
+        });
+        pane.appendChild(card("Replies", [rows.length ? table(["Firm", "Contact", "What they said", ""], rows) : el("p", { class: "muted", text: "No replies waiting. When someone answers a first touch they land here, and in your Gmail." })]));
+        var ev = (j.events || []).slice(0, 40);
+        pane.appendChild(card("Reply log", [ev.length ? table(["When", "Event", "Detail"], ev.map(function (e) { return el("tr", {}, [el("td", { class: "small", text: String(e.at || "").replace("T", " ").slice(0, 16) }), el("td", { text: e.event }), el("td", { class: "small", text: e.detail })]); })) : el("p", { class: "muted", text: "Nothing logged yet." })]));
+      });
+    },
     leads: function (status) {
       status = status || "new";
       return api("leads?status=" + encodeURIComponent(status)).then(function (j) {
         clear(pane);
         var res = el("div", { class: "small", style: "margin-top:8px" });
-        pane.appendChild(card("Find businesses on OpenStreetMap", [el("p", { class: "small muted", text: "One query per click (max 3 manual hunts a day). The daily cycle also runs one hunt by itself when fewer than 20 new leads are waiting." })].concat(
+        pane.appendChild(card("Lead supply", [el("p", { class: "small muted", text: "Tender-desk leads only. The queue is topped up every hour to 200 waiting and to 250 after the 05:00 cycle: OpenStreetMap hunts in rotation, then the firm's own website for a published address on World Bank award leads. A full queue costs nothing." }),
+          el("button", { class: "btn small", text: "Top up now", on: { click: function (e) { e.target.disabled = true; api("hunt/replenish", { want: 200, hunts: 3, enrich: 4 }).then(function (r) { e.target.disabled = false; toast("Waiting " + r.waiting + "/" + r.want + " · added " + r.added + " · tried " + ((r.enriched || {}).tried || 0) + " sites"); views.leads(status); }).catch(function (er) { e.target.disabled = false; fail(er); }); } } })]));
+        pane.appendChild(card("Find businesses on OpenStreetMap", [el("p", { class: "small muted", text: "One query per click (max 3 manual hunts a day)." })].concat(
           select("h-desk", "Desk", META.desks, "dmc_b2b"), select("h-cc", "Country", META.countries, "BW"),
           [el("button", { class: "btn", style: "margin-top:10px", text: "Hunt", on: { click: function (e) { e.target.disabled = true; res.textContent = "Searching (can take 30 seconds)…"; api("leads/hunt", { desk: v("h-desk"), country_code: v("h-cc") }).then(function (r) { e.target.disabled = false; res.textContent = "Found " + r.found + ", new " + r.added + " (" + r.with_email + " with email)."; }).catch(function (er) { e.target.disabled = false; res.textContent = er.message; }); } } }), res])));
         var qres = el("div", { class: "small", style: "margin-top:8px" });
@@ -533,7 +604,7 @@ export function consoleApp() {
       return api("setup").then(function (j) {
         clear(pane);
         pane.appendChild(card("Configuration", [table(["Item", "State", "What it does"], (j.checks || []).map(function (c) { return el("tr", {}, [el("td", { text: c.name }), el("td", {}, [el("span", { class: "pill " + (c.ok ? "ok" : "no"), text: c.ok ? "set" : "not set" })]), el("td", { class: "small", text: c.note })]); }))]));
-        pane.appendChild(card("Quota budget (Cloudflare free tier, target 20% or less)", [table(["Resource", "Free tier per day", "DeskOS cap", "Used today"], (j.quota || []).map(function (q) { return el("tr", {}, [el("td", { text: q[0] }), el("td", { text: q[1] }), el("td", { text: q[2] }), el("td", { text: q[3] })]); }))]));
+        pane.appendChild(card("Quota budget (Cloudflare free tier, target 20% or less)", [table(["Resource", "Free tier per day", "Bidfold cap", "Used today"], (j.quota || []).map(function (q) { return el("tr", {}, [el("td", { text: q[0] }), el("td", { text: q[1] }), el("td", { text: q[2] }), el("td", { text: q[3] })]); }))]));
         pane.appendChild(card("Backup", [el("a", { class: "btn small alt", href: "/api/export", text: "Download JSON backup" }), el("p", { class: "small muted", text: "AI keys stay encrypted in the backup." })]));
       });
     },
@@ -546,4 +617,41 @@ export function consoleApp() {
   }
   tabs.addEventListener("click", function (e) { var t = e.target.closest("button[data-tab]"); if (t) show(t.getAttribute("data-tab")); });
   api("meta").then(function (m) { META = m; show("overview"); }).catch(fail);
+}
+
+// Public calculators: the same engine the desks use, on a page anyone can use without a desk.
+export function calcApp(CALC) {
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      if (k === "text") n.textContent = attrs[k];
+      else if (k === "on") Object.keys(attrs.on).forEach(function (ev) { n.addEventListener(ev, attrs.on[ev]); });
+      else if (attrs[k] !== undefined && attrs[k] !== null && attrs[k] !== false) n.setAttribute(k, attrs[k] === true ? "" : attrs[k]);
+    });
+    (kids || []).forEach(function (c) { if (c !== null && c !== undefined && c !== false) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return n;
+  }
+  var host = document.getElementById("calcs");
+  if (!host) return;
+  var data = {};
+  try { data = JSON.parse(document.getElementById("page-data").textContent || "{}"); } catch (e) { data = {}; }
+  (data.calculators || []).forEach(function (c) {
+    var vals = {}, outs = el("div", { class: "outs" });
+    var card = el("div", { class: "card calc" }, [el("h3", { text: c.id + " · " + c.title }), el("p", { class: "small muted", text: c.what || "" })]);
+    function update() {
+      outs.textContent = "";
+      CALC.run(c, vals).forEach(function (r) { outs.appendChild(el("div", {}, [el("span", { text: r.label }), el("b", { text: CALC.format(r) })])); });
+    }
+    c.inputs.forEach(function (inp) {
+      vals[inp[0]] = inp[3];
+      var input = el("input", { type: inp[2] === "date" ? "date" : (inp[2] === "text" ? "text" : "number"), step: "any", value: inp[2] === "date" ? "" : String(inp[3] === undefined ? "" : inp[3]) });
+      input.addEventListener("input", function () { vals[inp[0]] = input.value; update(); });
+      card.appendChild(el("label", { text: inp[1] + (inp[2] === "pct" ? " (%)" : "") }));
+      card.appendChild(input);
+    });
+    update();
+    card.appendChild(outs);
+    card.appendChild(el("div", { class: "small muted", style: "margin-top:8px" }, [el("span", { text: "Formulas: " }), el("span", { class: "f", text: c.outs.map(function (o) { return o[0] + " = " + o[1]; }).join(" · ") })]));
+    host.appendChild(card);
+  });
 }

@@ -1,4 +1,4 @@
-# DeskOS Worker (own Cloudflare account, 2026-10-29). Secrets are set with `wrangler secret put`, never here:
+# Bidfold Worker (own Cloudflare account, 2026-10-29; rebranded 2026-12-02). Secrets are set with `wrangler secret put`, never here:
 #   DESKOS_ADMIN_TOKEN, DESKOS_OWNER_PASSWORD, DESKOS_LICENSE_SECRET, MAILBOX_GM1_USER, MAILBOX_GM1_PASS,
 #   POSTAL_ADDRESS (optional until cold email starts), WHOP_WEBHOOK_SECRET (optional)
 name = "deskos"
@@ -19,8 +19,8 @@ database_name = "deskos"
 database_id = "7a5aa3d0-2dc3-43a3-bf51-aa030f187caf"
 
 [triggers]
-# 05:00 UTC daily cycle; every 20 minutes the mail outbox drains (lane caps pace the sends)
-crons = ["0 5 * * *", "*/20 * * * *"]
+# 05:00 UTC daily cycle; hourly lead top-up (never run dry); every 20 minutes the mail outbox drains
+crons = ["0 5 * * *", "0 * * * *", "*/20 * * * *"]
 
 [observability]
 enabled = true
@@ -30,26 +30,32 @@ head_sampling_rate = 1
 PUBLIC_URL = "https://deskos.bidfold.workers.dev"
 # owner 2026-11-04: two personal Gmail boxes (gm1 + gm2). The ramp in outreach.js (10/25/50 a day, T1+T2+T3) is the
 # binding cap; per-box cold caps only stop one box carrying it all.
-MAILBOXES = '[{"id":"gm1","host":"smtp.gmail.com","fromName":"DeskOS","cold":30,"transactional":40,"hourly":10},{"id":"gm2","host":"smtp.gmail.com","fromName":"DeskOS","cold":30,"transactional":20,"hourly":8}]'
+MAILBOXES = '[{"id":"gm1","host":"smtp.gmail.com","fromName":"Bidfold","cold":30,"transactional":40,"hourly":10},{"id":"gm2","host":"smtp.gmail.com","fromName":"Bidfold","cold":30,"transactional":20,"hourly":8}]'
 AUTO_OUTREACH = "on"    # 2026-11-04 owner: outreach back on, v2 (no links in the first touch; ramp 10/25/50)
-AUTO_HUNT = "on"
+AUTO_HUNT = "on"        # tender-desk lead supply, topped up every hour to 200 waiting (250 after the 05:00 cycle)
 COLD_DAILY = "50"
-POSTAL_ADDRESS = "Jacaranda Labs, P.O. Box 900, Bulawayo, Zimbabwe"
+# Coldcode SI Labs runs Bidfold from Harare. This address is required in every first touch (CAN-SPAM / GDPR).
+POSTAL_ADDRESS = "Coldcode SI Labs, Harare, Zimbabwe"
 SENDER_NAME = "Courage Garikai"
-SUPPORT_EMAIL = "deskos@atomicmail.io"
+SUPPORT_EMAIL = "bidfold@atomicmail.io"
 SUPPORT_WHATSAPP = ""
-WHOP_URL_PRO = "https://whop.com/checkout/plan_up6e3QadXv2Ll"
-WHOP_PLAN_PRO = "plan_up6e3QadXv2Ll,plan_oy2DNfc9AGEMk"
-# Products added in 1.1.0 (scripts/whop/provision.py fills these from the Whop API)
-WHOP_URL_BID_DESK = "https://whop.com/checkout/plan_N442cp3szC9O4"
-WHOP_PLAN_BID_DESK = "plan_N442cp3szC9O4,plan_SoMG32BnyNWg9"
+# 2026-12-02 package table (matches the live Whop catalog: biz_TbTCjKDdkWMzXF). The old (hidden) plan ids stay in the
+# lists so existing members keep resolving and keep their price.
+WHOP_URL_FREE = "https://whop.com/checkout/plan_nFqh62wARxtrF"
+WHOP_PLAN_FREE = "plan_nFqh62wARxtrF"
+WHOP_URL_PRO = "https://whop.com/checkout/plan_oy2DNfc9AGEMk"
+WHOP_PLAN_PRO = "plan_oy2DNfc9AGEMk,plan_up6e3QadXv2Ll"
+WHOP_URL_BID_DESK = "https://whop.com/checkout/plan_SoMG32BnyNWg9"
+WHOP_PLAN_BID_DESK = "plan_SoMG32BnyNWg9,plan_N442cp3szC9O4"
+WHOP_URL_COMPLETE = "https://whop.com/checkout/plan_0eOyQ6Euzjvc4"
+WHOP_PLAN_COMPLETE = "plan_0eOyQ6Euzjvc4"
+# Legacy one-off products: no longer sold, still delivered to anyone who bought one.
 WHOP_URL_MEMO = "https://whop.com/checkout/plan_HxLUGlqpgZ6Ag"
 WHOP_PLAN_MEMO = "plan_HxLUGlqpgZ6Ag,plan_iZ6Lb3V60Xbbb"
+WHOP_URL_BID_CHECK = "https://whop.com/checkout/plan_cD0nmEcGfI5tU"
+WHOP_PLAN_BID_CHECK = "plan_cD0nmEcGfI5tU"
 WHOP_URL_SETUP = "https://whop.com/checkout/plan_0gvcdyYfBpfUV"
 WHOP_PLAN_SETUP = "plan_0gvcdyYfBpfUV,plan_nl6C47m4pkeX8"
 WHOP_URL_PACK = "https://whop.com/checkout/plan_RIuLqavKHjSR6"
 WHOP_PLAN_PACK = "plan_RIuLqavKHjSR6,plan_xJBqwbLzm2nxL"
-# 2026-11-05 price table: new plans first; the old (hidden) plan ids stay so existing members keep resolving
-WHOP_URL_BID_CHECK = "https://whop.com/checkout/plan_cD0nmEcGfI5tU"
-WHOP_PLAN_BID_CHECK = "plan_cD0nmEcGfI5tU"
-OWNER_EMAIL = "deskos@atomicmail.io"
+OWNER_EMAIL = "bidfold@atomicmail.io"

@@ -21,7 +21,7 @@ export const FREE_PAGES = {
       { li: "Their degrees and professional registrations, scanned." },
       { li: "Ask for availability early. Good experts are named on several bids at once." },
       { h: "4. Money and guarantees" },
-      { li: "How many days your bank needs to issue a bid security, and what it charges (DeskOS calculator T05 works out guarantee charges)." },
+      { li: "How many days your bank needs to issue a bid security, and what it charges (Bidfold calculator T05 works out guarantee charges)." },
       { li: "Your limit for performance securities, and current day rates for each expert category." },
       { h: "5. Standard text to adapt (never paste blindly)" },
       { li: "Company profile in one page and in three pages." },
@@ -31,7 +31,7 @@ export const FREE_PAGES = {
       { li: "Score it with the free bid / no-bid scorecard." },
       { li: "Put the submission deadline and the clarification deadline in the calendar." },
       { li: "Copy every requirement into a compliance matrix, and name one person who owns the bid." },
-      { p: "General guidance from DeskOS. Every tender has its own rules, and the documents of the tender you are answering always win." },
+      { p: "General guidance from Bidfold. Every tender has its own rules, and the documents of the tender you are answering always win." },
     ],
   },
   "landed-cost": {
@@ -41,7 +41,7 @@ export const FREE_PAGES = {
     blocks: [
       { h: "1. Start from the customs value" },
       { li: "Many countries, including most of Africa, value imports on CIF: cost of the goods plus insurance plus freight to the point of entry. Some use FOB instead. Check which yours uses." },
-      { li: "Convert at the exchange rate customs applies (often published weekly), not your bank's rate. DeskOS calculator C10 shows what a rate uplift does." },
+      { li: "Convert at the exchange rate customs applies (often published weekly), not your bank's rate. Bidfold calculator C10 shows what a rate uplift does." },
       { h: "2. Customs duty" },
       { li: "Duty = customs value x the duty rate for the goods' HS tariff code." },
       { li: "The HS code decides the rate. A wrong code is the most expensive typo in the trade, and back-duty can follow years later (calculator C04)." },
@@ -59,7 +59,7 @@ export const FREE_PAGES = {
       { h: "6. Protect the margin in the quote" },
       { li: "Write the exchange rate you assumed and a validity date on every quote." },
       { li: "State how many free days you assumed, and who pays after them." },
-      { p: "General guidance from DeskOS, not customs or tax advice. Your country's customs law and tariff decide the actual rules." },
+      { p: "General guidance from Bidfold, not customs or tax advice. Your country's customs law and tariff decide the actual rules." },
     ],
   },
   "safari-margin": {
@@ -86,7 +86,7 @@ export const FREE_PAGES = {
       { li: "Deposits and cancellation terms should cover the deposits you pay your suppliers, and their release dates (calculator D05)." },
       { h: "5. Before the quote leaves" },
       { li: "Every night counted, every park day counted, supplements and child rates applied, transfers in, commission in, tax in." },
-      { p: "General guidance from DeskOS. Supplier contracts and current published fees always decide the real numbers." },
+      { p: "General guidance from Bidfold. Supplier contracts and current published fees always decide the real numbers." },
     ],
   },
 };

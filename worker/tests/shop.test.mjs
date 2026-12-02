@@ -3,7 +3,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import worker, { createUnit } from "../src/index.js";
-import { PRODUCTS } from "../src/catalog.js";
+import { PRODUCTS, PLANS } from "../src/catalog.js";
 import { weeklyDigests, resolveProduct } from "../src/shop.js";
 import { adminHeaders, armMail, ctx, makeEnv, mimeText, mockFetch, req, signWhop, wbPayload } from "./helpers.mjs";
 
@@ -24,14 +24,27 @@ const site = (path, body) => call(path, { method: "POST", headers: { "X-Requeste
 const admin = (path, body) => call(path, { method: "POST", headers: adminHeaders(env), body: JSON.stringify(body) });
 const linkIn = (mime, re) => { const m = mimeText(mime).match(re); assert.ok(m, "link in email"); return new URL(m[0]); };
 
-test("the landing page sells every product with its price and promise, and is honest about closed checkouts", async () => {
+test("the landing page sells the four packages with their prices and promises, and only sells what has a checkout", async () => {
   const body = await (await call("/")).text();
-  for (const p of Object.values(PRODUCTS)) { assert.match(body, new RegExp(p.name.replace(/[/]/g, "\\/"))); assert.ok(body.includes(p.price), p.price); }
-  assert.match(body, /Checkout opens soon/);
+  for (const id of ["pro", "bid_desk", "complete"]) { assert.ok(body.includes(PRODUCTS[id].price), id + " price"); assert.match(body, new RegExp(PRODUCTS[id].name)); }
+  assert.match(body, /Bidfold Free/);
+  assert.match(body, /Checkout opens soon/);            // nothing configured in the test env
   assert.match(body, /Free for anyone, no sign-up/);
-  env.WHOP_URL_MEMO = "https://whop.com/checkout/plan_memo";
-  assert.match(await (await call("/")).text(), /href="https:\/\/whop\.com\/checkout\/plan_memo"/);
-  assert.deepEqual([PRODUCTS.bid_desk.usd, PRODUCTS.bid_check.usd, PRODUCTS.memo.usd, PRODUCTS.setup.usd, PRODUCTS.pack.usd, PRODUCTS.pro.usd], [69, 39, 29, 39, 9, 19]); // owner price table 2026-11-05
+  assert.doesNotMatch(body, /\$29 once|\$39 once|\$9 once/); // the old one-off services are no longer sold: they live inside the packages
+  env.WHOP_URL_PRO = "https://whop.com/checkout/plan_pro";
+  assert.match(await (await call("/")).text(), /href="https:\/\/whop\.com\/checkout\/plan_pro"/);
+  delete env.WHOP_URL_PRO;
+  assert.deepEqual([PRODUCTS.pro.usd, PRODUCTS.bid_desk.usd, PRODUCTS.complete.usd], [49, 190, 399]); // the live Whop catalog, 2026-12-02
+});
+
+test("/plans puts the four packages side by side with the all-in-one line", async () => {
+  const r = await call("/plans");
+  assert.equal(r.status, 200);
+  const body = await r.text();
+  for (const id of ["free", "pro", "bid_desk", "complete"]) assert.match(body, new RegExp(PLANS[id].name));
+  assert.match(body, /Side by side/);
+  assert.match(body, /Bid Checks a month/);
+  assert.match(body, /every source, plus your own portal/);
 });
 
 test("product resolution: metadata first, then plan ids; unknown plans are ignored; no ids at all means Pro", () => {
@@ -48,6 +61,9 @@ test("the free desk on Whop never resolves to a paid product, even with no plan 
   assert.equal(resolveProduct(bare, { product: { metadata: { deskos_product: "free" } }, plan_id: "plan_free" }), "");
   assert.equal(resolveProduct(bare, { metadata: { deskos_product: "something_new" } }), "");
   assert.equal(resolveProduct(bare, { plan_id: "plan_x" }), "pro"); // the original single-product behaviour is unchanged
+  env.WHOP_PLAN_PRO = "plan_p";
+  assert.equal(resolveProduct(env, { metadata: { deskos_product: "free" }, plan_id: "plan_p" }), "", "free metadata always wins over a paid plan id");
+  delete env.WHOP_PLAN_PRO;
 });
 
 test("memo: one order per payment, intake, owner notified, delivery emailed, refund closes it", async () => {
@@ -90,7 +106,7 @@ test("pack: files only through the signed order link, as real Office files, and 
   assert.equal(env.DB.one("SELECT status FROM orders").status, "delivered");
   const link = linkIn(sent[0].mime, /https:\/\/deskos\.test\/order\/ord-[a-z0-9]{10}\?t=[0-9a-f]{32}/);
   const page = await (await call(link.pathname + link.search)).text();
-  for (const f of ["DeskOS-Compliance-Matrix.xlsx", "DeskOS-Submission-Planner.xlsx", "DeskOS-Key-Expert-CV-Template.docx", "DeskOS-Technical-Proposal-Skeleton.docx"]) {
+  for (const f of ["Bidfold-Compliance-Matrix.xlsx", "Bidfold-Submission-Planner.xlsx", "Bidfold-Key-Expert-CV-Template.docx", "Bidfold-Technical-Proposal-Skeleton.docx"]) {
     assert.ok(page.includes(f), f);
     const res = await call(`${link.pathname}/file/${f}${link.search}`);
     assert.equal(res.status, 200, f);
@@ -98,10 +114,11 @@ test("pack: files only through the signed order link, as real Office files, and 
     assert.equal(b.subarray(0, 2).toString(), "PK", f + " is a zip-based Office file");
     assert.ok(b.length > 4000);
   }
-  assert.equal((await call(`${link.pathname}/file/DeskOS-Compliance-Matrix.xlsx`)).status, 403);
-  assert.equal(fs.existsSync(new URL("../assets/files/DeskOS-Compliance-Matrix.xlsx", import.meta.url)), false, "paid files are not public assets");
+  assert.equal((await call(`${link.pathname}/file/Bidfold-Compliance-Matrix.xlsx`)).status, 403);
+  assert.equal(fs.existsSync(new URL("../assets/files/Bidfold-Compliance-Matrix.xlsx", import.meta.url)), false, "paid files are not public assets");
+  assert.equal(fs.existsSync(new URL("../assets/files/Bidfold-Compliance-Matrix.xlsx", import.meta.url)), false, "no legacy-named paid file either");
   await whop({ type: "payment.refunded", data: { id: "pay_p", product: { metadata: { deskos_product: "pack" } }, user: { email: "p@firm.test" } } }, "k2");
-  assert.equal((await call(`${link.pathname}/file/DeskOS-Compliance-Matrix.xlsx${link.search}`)).status, 403);
+  assert.equal((await call(`${link.pathname}/file/Bidfold-Compliance-Matrix.xlsx${link.search}`)).status, 403);
 });
 
 test("Bid Desk: carries Pro, one running order across renewals, ends cleanly", async () => {
@@ -167,7 +184,7 @@ test("public tender pages: open notices only, per country, in the sitemap, CSP-c
     const b = Buffer.from(await (await call(`/free/${s}.pdf`)).arrayBuffer()).toString("latin1");
     assert.ok(b.startsWith("%PDF-1.4"), s);
   }
-  assert.ok(fs.existsSync(new URL("../assets/files/DeskOS-bid-no-bid-scorecard.xlsx", import.meta.url)));
+  assert.ok(fs.existsSync(new URL("../assets/files/Bidfold-bid-no-bid-scorecard.xlsx", import.meta.url)));
 });
 
 test("the cheat sheets' worked examples add up", () => {
@@ -178,12 +195,11 @@ test("the cheat sheets' worked examples add up", () => {
   assert.equal(0.25 / 1.25, 0.2);
 });
 
-test("Bid Desk founding offer: shown only with a live Whop checkout, and can be switched off", async () => {
+test("packages carry no hidden promos: the price on the page is the price", async () => {
   const { productCard } = await import("../src/pages.js");
   const { PRODUCTS: P } = await import("../src/catalog.js");
-  assert.ok(!productCard({}, P.bid_desk).includes("BIDDESK49"), "no checkout, no promo line");
-  const live = productCard({ WHOP_URL_BID_DESK: "https://whop.com/checkout/plan_1" }, P.bid_desk);
-  assert.match(live, /\$49 a month for as long as you stay, with code BIDDESK49/);
-  assert.ok(!productCard({ WHOP_URL_BID_DESK: "https://whop.com/checkout/plan_1", BIDDESK_FOUNDING: "off" }, P.bid_desk).includes("BIDDESK49"));
-  assert.ok(!productCard({ WHOP_URL_MEMO: "https://whop.com/checkout/plan_2" }, P.memo).includes("founding"));
+  for (const id of ["pro", "bid_desk", "complete"]) {
+    const html = productCard({ WHOP_URL_PRO: "https://whop.com/checkout/x", WHOP_URL_BID_DESK: "https://whop.com/checkout/x", WHOP_URL_COMPLETE: "https://whop.com/checkout/x" }, P[id]);
+    assert.ok(!/promo|BIDDESK49|founding|discount/i.test(html), id + " has no promo line");
+  }
 });

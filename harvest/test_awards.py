@@ -173,5 +173,30 @@ class AwardTests(unittest.TestCase):
         self.assertEqual(A.strip_leak("CCCC Second Harbor Consultants Co., Ltd."), "CCCC Second Harbor Consultants Co., Ltd.")
 
 
+class TestLeadSupply(unittest.TestCase):
+    def test_countries_for_run_rotates_extra_pool_daily(self):
+        import datetime as dt
+        d1, d2 = dt.date(2026, 12, 2), dt.date(2026, 12, 3)
+        a, b = A.countries_for_run(d1, extra=5), A.countries_for_run(d2, extra=5)
+        self.assertEqual(len(a), len(A.COUNTRIES) + 5)
+        self.assertLessEqual(set(A.COUNTRIES), set(a), "core markets must always be fetched")
+        self.assertNotEqual(set(a), set(b), "extra slice must rotate so coverage keeps widening")
+        self.assertEqual(set(A.countries_for_run(d1, extra=0)), set(A.COUNTRIES))
+
+    def test_lead_for_accepts_wider_lead_pool(self):
+        award = {"title": "T", "country": "Kenya", "day": "2026-12-01", "bidders": 2, "method": "Request for Bids", "url": "https://x/y"}
+        bid = {"firm": "LAGOS BRIDGE ENGINEERS LIMITED", "firm_id": "nig-1", "firm_cc": "NG", "org": 1, "role": "rejected",
+               "email": "", "reason": ""}
+        lead = A.lead_for(award, bid)
+        self.assertIsNotNone(lead)
+        self.assertEqual(lead["country_code"], "NG")
+        self.assertEqual(lead["desk"], "tender_esg")
+
+    def test_discover_skips_slow_nominatim_by_default(self):
+        import inspect
+        self.assertIs(inspect.signature(A.discover).parameters["finder"].default, A.discover_contact)
+
+
 if __name__ == "__main__":
     unittest.main()
+

@@ -1,11 +1,11 @@
 import { mixedBody } from "./mixed.js";
-// DeskOS mail over Gmail (2026-10-29): one personal Gmail with an app password, SMTPS 465.
+// Bidfold mail over Gmail (2026-10-29): one personal Gmail with an app password, SMTPS 465.
 // The AttestOS pattern (wire / SMTP / MIME / outbox / lanes), host-configurable.
 //
 // One box carries the first-touch outreach (kind "first": cold cap, List-Unsubscribe, postal footer)
 // AND the buyer's own mail (desk link, licence key, daily digest).
 //
-// Lanes:   MAILBOXES = '[{"id":"gm1","host":"smtp.gmail.com","fromName":"DeskOS","cold":12,"transactional":40,"hourly":10}]'
+// Lanes:   MAILBOXES = '[{"id":"gm1","host":"smtp.gmail.com","fromName":"Bidfold","cold":12,"transactional":40,"hourly":10}]'
 //          secrets MAILBOX_<ID>_USER / MAILBOX_<ID>_PASS (a 16-character Google app password; needs 2-Step Verification)
 // No lane armed = nothing is queued (every caller checks mailArmed()). Gmail allows ~500 recipients per
 // rolling 24h on a personal account and the box may be shared with other businesses: keep caps low.
@@ -232,7 +232,7 @@ export function lanes(e) {
     if (!user.includes("@") || !pass) continue;
     const host = String(c.host || "smtp.gmail.com");
     out.push({ id, user, pass, host, smtpPort: Number(c.smtpPort) || 465, imapHost: String(c.imapHost || host.replace(/^smtp\./, "imap.")),
-      fromName: String(c.fromName || "DeskOS"), cold: Math.max(0, Number(c.cold ?? 12)), transactional: Math.max(0, Number(c.transactional ?? 40)), hourly: Math.max(0, Number(c.hourly ?? 10)) });
+      fromName: String(c.fromName || "Bidfold"), cold: Math.max(0, Number(c.cold ?? 12)), transactional: Math.max(0, Number(c.transactional ?? 40)), hourly: Math.max(0, Number(c.hourly ?? 10)) });
   }
   return out;
 }
@@ -342,7 +342,7 @@ export async function processOutbox(e, opts = {}) {
             ? { ...lc.st, status: "paused", reason: err.message.slice(0, 200), since: new Date().toISOString() }
             : { ...lc.st, cooldownUntil: new Date(Date.now() + 6 * 3600e3).toISOString() };
           await saveLaneState(e, lc.lane.id, st);
-          if (opts.notify) await opts.notify(`📮 **DeskOS mail lane ${lc.lane.id} ${err.failure === "auth" ? "PAUSED (password rejected: update MAILBOX_" + lc.lane.id.toUpperCase() + "_PASS, then press Resume in the console)" : "cooling down 6h"}**: ${err.message.slice(0, 300)}`).catch(() => {});
+          if (opts.notify) await opts.notify(`📮 **Bidfold mail lane ${lc.lane.id} ${err.failure === "auth" ? "PAUSED (password rejected: update MAILBOX_" + lc.lane.id.toUpperCase() + "_PASS, then press Resume in the console)" : "cooling down 6h"}**: ${err.message.slice(0, 300)}`).catch(() => {});
         }
         if (err.failure === "connection" || err.failure === "temporary") { try { if (lc.s) await lc.s.quit(); } catch { /* ignore */ } lc.s = undefined; lc.dead = true; }
       }

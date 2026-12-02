@@ -62,7 +62,7 @@ export function awardTouch(env, lead, stats) {
   try { n = JSON.parse(lead.note || "{}"); } catch { n = {}; }
   const name = clip(lead.name, 80);
   const country = n.c || countryName(lead.country_code);
-  const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
+  const sender = clip(env.SENDER_NAME || "The Bidfold team", 60);
   const title = clip(n.t || "the contract", 150);
   const when = longDay(n.d);
   const bidders = Number(n.n) || 0;
@@ -75,14 +75,14 @@ export function awardTouch(env, lead, stats) {
     subject = `${name}: after the ${clip(title, 60)} award`;
     middle = [intro, "", "Congratulations: the notice names you as the winner. You will know better than anyone what that bid cost: the CVs chased, the methodology rewritten at night, the security found somewhere.",
       "", "The firms you beat will be back with sharper prices next time. " + (field ? field + " " : "") + "The firms that keep winning are usually the ones who know what the last contract went for.",
-      "", `I built DeskOS so that small firms bid with what the big ones know: who won each contract in ${country}, at what price, against how many bidders, and the published reasons the other bids fell. I have the last 90 days of awards in ${country} in one table, free, and I would be glad to send it, with a free desk that brings the new tenders every morning.`];
+      "", `I built Bidfold so that small firms bid with what the big ones know: who won each contract in ${country}, at what price, against how many bidders, and the published reasons the other bids fell. I have the last 90 days of awards in ${country} in one table, free, and I would be glad to send it, with a free desk that brings the new tenders every morning.`];
   } else {
     subject = `${name}: the ${clip(title, 60)} tender`;
     middle = [intro, "", "A bid like that takes weeks: the CVs chased, the methodology rewritten at night, the bid security found somewhere. Then the notice goes up with another name on the first line, and the weeks go with it.",
       "", (field ? `You are far from alone. ${field}` : "You are far from alone: most firms named in these notices win nothing in a year.") + " None of that is about how good a firm is at the work. It is about the parts of the bid nobody has time to check.",
-      "", `I built DeskOS so that small firms bid with what the big ones know: who won each contract in ${country}, at what price, against how many bidders, and the published reasons the other bids fell. I have the last 90 days of awards in ${country} in one table, free, and I would be glad to send it, with a free desk that brings the new tenders every morning.`];
+      "", `I built Bidfold so that small firms bid with what the big ones know: who won each contract in ${country}, at what price, against how many bidders, and the published reasons the other bids fell. I have the last 90 days of awards in ${country} in one table, free, and I would be glad to send it, with a free desk that brings the new tenders every morning.`];
   }
-  const body = [`Hello ${name} team,`, "", ...middle, "", "If you would like it, just reply to this email and I will send it. No card, nothing to sign.", "", sender, "DeskOS"].join("\n");
+  const body = [`Hello ${name} team,`, "", ...middle, "", "If you would like it, just reply to this email and I will send it. No card, nothing to sign.", "", sender, "Bidfold"].join("\n");
   return { subject: clip(subject, 180), body };
 }
 
@@ -95,7 +95,7 @@ export function firstTouch(env, lead, notices = [], stats = null) {
   const where = [lead.city, country].filter(Boolean).join(", ");
   const what = CATEGORY_WORDS[lead.category] || "business";
   const name = clip(lead.name, 80);
-  const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
+  const sender = clip(env.SENDER_NAME || "The Bidfold team", 60);
   const found = `I came across ${name} on OpenStreetMap, listed as ${/^[aeiou]/i.test(what) ? "an" : "a"} ${what}${where ? ` in ${where}` : ""}.`;
   let subject, middle;
   if (desk.feed) {
@@ -105,15 +105,15 @@ export function firstTouch(env, lead, notices = [], stats = null) {
       const many = open.length >= 30 ? "30 or more" : String(open.length);
       subject = `${name}: ${many} open tender${open.length === 1 ? "" : "s"} in ${country} today`;
       middle = [
-        `This morning ${open.length === 1 ? "there is one open public tender" : `there are ${many} open public tenders`} for ${country} across the sources DeskOS reads. ${open.length === 1 ? "It" : "The next one to close"} (${sourceShort(n.source || "worldbank")}):`,
+        `This morning ${open.length === 1 ? "there is one open public tender" : `there are ${many} open public tenders`} for ${country} across the sources Bidfold reads. ${open.length === 1 ? "It" : "The next one to close"} (${sourceShort(n.source || "worldbank")}):`,
         `"${clip(n.title, 160)}"${n.org ? ` (${clip(n.org, 80)})` : ""}${n.deadline ? `, deadline ${n.deadline}` : ""}`,
         "",
-        `Finding a notice like that with four days to go usually costs a firm its weekend, and its best people their patience. I built DeskOS so it does not have to go that way: a free desk that gathers open tenders from ${SOURCE_COUNT} public sources (World Bank, UN agencies, the EU's TED and national portals) into one place every morning, beside ten calculators for the sums otherwise done at midnight (` + desk.examples.join(", ") + ").",
+        `Finding a notice like that with four days to go usually costs a firm its weekend, and its best people their patience. I built Bidfold so it does not have to go that way: a free desk that gathers open tenders from ${SOURCE_COUNT} public sources (World Bank, UN agencies, the EU's TED and national portals) into one place every morning, beside ten calculators for the sums otherwise done at midnight (` + desk.examples.join(", ") + ").",
       ];
     } else {
       subject = `A quieter way to watch tenders in ${country}`;
       middle = [
-        `Tenders for ${country} come in waves, and the one that fits your firm tends to appear in the week nobody is looking. I built DeskOS to do the looking: a free desk that reads ${SOURCE_COUNT} public tender sources every morning (World Bank, UN agencies, the EU's TED and national portals) and keeps what is open beside ten calculators for tender sums (${desk.examples.join(", ")}).`,
+        `Tenders for ${country} come in waves, and the one that fits your firm tends to appear in the week nobody is looking. I built Bidfold to do the looking: a free desk that reads ${SOURCE_COUNT} public tender sources every morning (World Bank, UN agencies, the EU's TED and national portals) and keeps what is open beside ten calculators for tender sums (${desk.examples.join(", ")}).`,
         "",
         "If you only want to decide faster, there is also a free bid / no-bid scorecard (an Excel sheet) that I can send along with the link.",
       ];
@@ -123,7 +123,7 @@ export function firstTouch(env, lead, notices = [], stats = null) {
     middle = [
       "You may know the moment: the quote went out clean, then the container sat two days longer than planned, or the duty and VAT came out different from what the client was told, and the margin quietly disappeared.",
       "",
-      `I built DeskOS for ${desk.audience}: a free web desk with ten working calculators (${desk.examples.join(", ")}), each showing its formula, and the same calculators as an Excel workbook.`,
+      `I built Bidfold for ${desk.audience}: a free web desk with ten working calculators (${desk.examples.join(", ")}), each showing its formula, and the same calculators as an Excel workbook.`,
       "There is also a free one-page cheat sheet on the order of landed-cost sums, which I can send along with the link.",
     ];
   } else {
@@ -131,14 +131,14 @@ export function firstTouch(env, lead, notices = [], stats = null) {
     middle = [
       "A safari quote can look healthy on paper and still lose money once operator commission, park fees, levies and the exchange rate have each had their turn.",
       "",
-      `I built DeskOS for ${desk.audience}: a free web desk with ten working calculators (${desk.examples.join(", ")}), each showing its formula, and the same calculators as an Excel workbook.`,
+      `I built Bidfold for ${desk.audience}: a free web desk with ten working calculators (${desk.examples.join(", ")}), each showing its formula, and the same calculators as an Excel workbook.`,
       "There is also a free cheat sheet on safari quote margins, which I can send along with the link.",
     ];
   }
   const body = [
     `Hello ${name} team,`, "", found, "", ...middle, "",
     "It is free and needs no card. If you would like to try it, just reply to this email and I will send you the link, with a sample desk to look at first.", "",
-    sender, "DeskOS",
+    sender, "Bidfold",
   ].join("\n");
   return { subject: clip(subject, 180), body };
 }
@@ -156,14 +156,14 @@ export function brakeReason(sent, bounced, stops) {
   if (stops / sent > 0.03) return `brake: ${stops} stop replies in ${sent} sends this week (over 3%)`;
   return "";
 }
-export const footer = (postal) => `\n\n--\nNot interested? Reply "stop" and I will not write again.\nDeskOS · ${postal}`;
-const reSubject = (s) => (/^re:/i.test(s || "") ? s : `Re: ${s || "DeskOS"}`);
+export const footer = (postal) => `\n\n--\nNot interested? Reply "stop" and I will not write again.\nBidfold · ${postal}`;
+const reSubject = (s) => (/^re:/i.test(s || "") ? s : `Re: ${s || "Bidfold"}`);
 
 // The links a lead gets once they reply (or on day 7): their free desk, a sample, and the free sheet for their trade.
 export function leadLinks(env, lead) {
   const base = publicUrl(env);
   const desk = DESKS[lead.desk] || {};
-  const freebie = desk.feed ? ["The bid / no-bid scorecard (Excel)", `${base}/files/DeskOS-bid-no-bid-scorecard.xlsx`]
+  const freebie = desk.feed ? ["The bid / no-bid scorecard (Excel)", `${base}/files/Bidfold-bid-no-bid-scorecard.xlsx`]
     : lead.desk === "customs_ip" ? ["The landed-cost cheat sheet", `${base}/free/landed-cost`] : ["The safari margin cheat sheet", `${base}/free/safari-margin`];
   const award = lead.source === "wb_award" ? [`Who won in ${countryName(lead.country_code)} in the last 90 days, with prices and bidder counts: ${base}/awards/${String(lead.country_code || "").toLowerCase()}`] : [];
   return [
@@ -177,21 +177,21 @@ const pain = (lead) => (DESKS[lead.desk] && DESKS[lead.desk].feed ? "watching te
   : lead.desk === "customs_ip" ? "the landed-cost sums ever start eating the margin again" : "a quote ever starts eating the trip's profit again");
 
 export function linkReply(env, lead, subject) {
-  const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
+  const sender = clip(env.SENDER_NAME || "The Bidfold team", 60);
   return { subject: reSubject(subject), body: ["Thank you for writing back. Here is everything:", "", ...leadLinks(env, lead), "",
-    "If anything is unclear, just reply here and I will help.", "", sender, "DeskOS"].join("\n") };
+    "If anything is unclear, just reply here and I will help.", "", sender, "Bidfold"].join("\n") };
 }
 // T2 (day 7): a gift first. Tender desks get their country's open tenders (real rows from the morning harvest,
 // soonest deadline first, each with its source) plus the readiness checklist; the others get their cheat sheet.
 const freeFor = (lead) => (DESKS[lead.desk] && DESKS[lead.desk].feed ? "tender-checklist" : lead.desk === "customs_ip" ? "landed-cost" : "safari-margin");
 export function followUp(env, lead, subject, openCount = 0) {
-  const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
+  const sender = clip(env.SENDER_NAME || "The Bidfold team", 60);
   const name = clip(lead.name, 80);
   const country = countryName(lead.country_code);
   const feed = DESKS[lead.desk] && DESKS[lead.desk].feed;
   const fp = FREE_PAGES[freeFor(lead)];
   const gift = feed && openCount > 0
-    ? [`I would rather give than ask twice, so I made you something. Attached is a short PDF: the ${openCount >= 15 ? "15 soonest-closing" : openCount === 1 ? "one" : String(openCount)} public tender${openCount === 1 ? "" : "s"} open for ${country} this week across the sources DeskOS reads, soonest deadline first, each with its source, followed by the readiness checklist we keep for the week the right one appears.`,
+    ? [`I would rather give than ask twice, so I made you something. Attached is a short PDF: the ${openCount >= 15 ? "15 soonest-closing" : openCount === 1 ? "one" : String(openCount)} public tender${openCount === 1 ? "" : "s"} open for ${country} this week across the sources Bidfold reads, soonest deadline first, each with its source, followed by the readiness checklist we keep for the week the right one appears.`,
       "", "If even one line on it is work your firm could win, that is a weekend given back. The desk keeps a list like this fresh for you every morning, beside the calculators for the sums that otherwise get done at midnight:"]
     : feed
       ? ["I would rather give than ask twice, so I made you something. Attached is the tender readiness checklist: what to have in one folder before the right notice appears, so the first hour goes on deciding, not searching for a tax certificate.",
@@ -199,7 +199,7 @@ export function followUp(env, lead, subject, openCount = 0) {
       : [`I would rather give than ask twice, so attached is the ${fp.title.toLowerCase()}. ${fp.lead}`,
         "", "If it helps, the desk does those sums for you, with the formula shown each time:"];
   return { subject: reSubject(subject), body: [`Hello again ${name} team,`, "", ...gift, "", ...leadLinks(env, lead), "",
-    "It is free and needs no card.", "", sender, "DeskOS"].join("\n") };
+    "It is free and needs no card.", "", sender, "Bidfold"].join("\n") };
 }
 
 /** processOutbox hook: the PDF for a queued T2 (built at send time, so the tender list is that morning's). */
@@ -215,21 +215,21 @@ export async function followAttachments(env, row) {
     const open = (await countryNotices(env, lead.country_code, { limit: 15, fallback: false })).filter((n) => n.title);
     const list = open.length
       ? open.map((n) => ({ li: `${clip(n.title, 200)}${n.org ? ` (${clip(n.org, 90)})` : ""}. ${n.deadline ? `Deadline ${n.deadline}` : "Deadline in the notice"}. Source: ${sourceShort(n.source || "worldbank")}.` }))
-      : [{ p: `No open notices for ${country} were listed in the sources DeskOS reads this morning. Tenders come in waves; the checklist below is what to have ready for the next one.` }];
+      : [{ p: `No open notices for ${country} were listed in the sources Bidfold reads this morning. Tenders come in waves; the checklist below is what to have ready for the next one.` }];
     const blocks = [
-      { p: `Made for ${clip(lead.name, 80)}, ${day}. Public notices from the sources DeskOS reads (World Bank, UN agencies, the EU's TED and national portals), soonest deadline first. Always confirm the details in the notice itself.` },
+      { p: `Made for ${clip(lead.name, 80)}, ${day}. Public notices from the sources Bidfold reads (World Bank, UN agencies, the EU's TED and national portals), soonest deadline first. Always confirm the details in the notice itself.` },
       { h: `Open tenders for ${country}` }, ...list,
       { h: fp.title }, ...sheet,
     ];
-    return [{ filename: `DeskOS-${country.replace(/[^A-Za-z]+/g, "-")}-open-tenders-${day}.pdf`, content: buildPdf(`Open tenders for ${country}`, blocks) }];
+    return [{ filename: `Bidfold-${country.replace(/[^A-Za-z]+/g, "-")}-open-tenders-${day}.pdf`, content: buildPdf(`Open tenders for ${country}`, blocks) }];
   }
-  return [{ filename: `DeskOS-${freeFor(lead)}.pdf`, content: buildPdf(fp.title, sheet) }];
+  return [{ filename: `Bidfold-${freeFor(lead)}.pdf`, content: buildPdf(fp.title, sheet) }];
 }
 
 export function nudge(env, lead, subject) {
-  const sender = clip(env.SENDER_NAME || "The DeskOS team", 60);
+  const sender = clip(env.SENDER_NAME || "The Bidfold team", 60);
   return { subject: reSubject(subject), body: [`Last note from me, and thank you for reading. If ${pain(lead)}, your desk is here:`,
-    leadLinks(env, lead)[0].replace(/^[^:]+: /, ""), "", "I will not write again.", "", sender, "DeskOS"].join("\n") };
+    leadLinks(env, lead)[0].replace(/^[^:]+: /, ""), "", "I will not write again.", "", sender, "Bidfold"].join("\n") };
 }
 
 async function weekBrake(env, now) {
@@ -268,7 +268,7 @@ export async function queueFirstTouches(env, opts = {}) {
       const openCount = make === followUp && DESKS[l.desk] && DESKS[l.desk].feed ? (await countryNotices(env, l.country_code, { limit: 15, fallback: false })).length : 0;
       const t = make(env, l, l.first_subject || l.name, openCount);
       const id = (await isBlocked(env.DB, to_)) ? null
-        : await mail.enqueue(env, { to: to_, subject: t.subject, body: make === nudge ? `${t.body}\nDeskOS · ${postal}` : `${t.body}${footer(postal)}`, kind: make === nudge ? "nudge" : "follow", ref: l.lead_id });
+        : await mail.enqueue(env, { to: to_, subject: t.subject, body: make === nudge ? `${t.body}\nBidfold · ${postal}` : `${t.body}${footer(postal)}`, kind: make === nudge ? "nudge" : "follow", ref: l.lead_id });
       await env.DB.prepare("UPDATE leads SET status = ?, updated_at = ? WHERE lead_id = ?").bind(id ? to : "done", nowIso(), l.lead_id).run();
       if (id) { room--; if (make === nudge) out.nudges++; else out.follows++; }
     }
@@ -447,14 +447,14 @@ export function supportLine(env) {
 
 export async function sendDeskLink(env, ctx, unit, link, reason = "new") {
   const desk = DESKS[unit.desk];
-  const subject = reason === "new" ? `Your DeskOS desk is ready: ${desk.name}` : "Your DeskOS desk link";
+  const subject = reason === "new" ? `Your Bidfold desk is ready: ${desk.name}` : "Your Bidfold desk link";
   const firstStep = desk.feed
     ? "A good first five minutes: open the Signals tab and look at what is open in your region today (your own country comes first), then put three words that describe your work under Assets and keywords."
     : "A good first five minutes: open the Calculators tab and run the one you did by hand most recently, with real numbers. If the answer surprises you, that is the point.";
   const body = [
     `Hello ${unit.firm_name} team,`,
     "",
-    reason === "new" ? `Welcome to DeskOS. Your ${desk.name} is ready. Open it here (keep this link private, it is your login):` : "Here is the private link to your DeskOS desk (it is your login, keep it private):",
+    reason === "new" ? `Welcome to Bidfold. Your ${desk.name} is ready. Open it here (keep this link private, it is your login):` : "Here is the private link to your Bidfold desk (it is your login, keep it private):",
     "",
     link,
     "",
@@ -463,8 +463,8 @@ export async function sendDeskLink(env, ctx, unit, link, reason = "new") {
     "",
     supportLine(env),
     "",
-    clip(env.SENDER_NAME || "The DeskOS team", 60),
-    "DeskOS",
+    clip(env.SENDER_NAME || "The Bidfold team", 60),
+    "Bidfold",
   ].join("\n");
   return mail.sendNow(env, ctx, { to: unit.email, subject, body, kind: "welcome", ref: unit.unit_id }, mailOpts(env));
 }

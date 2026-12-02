@@ -152,7 +152,7 @@ test("award leads go first in the queue and a skip keeps their bid note", async 
   const { queueFirstTouches } = await import("../src/outreach.js");
   const { armMail } = await import("./helpers.mjs");
   armMail(env);
-  env.AUTO_OUTREACH = "on"; env.POSTAL_ADDRESS = "Jacaranda Labs, P.O. Box 900, Bulawayo, Zimbabwe"; env.OUTREACH_START = "2026-01-01";
+  env.AUTO_OUTREACH = "on"; env.POSTAL_ADDRESS = "Coldcode SI Labs, Harare, Zimbabwe"; env.OUTREACH_START = "2026-01-01";
   const at = "2026-11-01T00:00:00Z";
   await env.DB.prepare("INSERT INTO leads (lead_id, name, email, desk, country_code, category, source, note, status, created_at, updated_at) VALUES ('osm:node/1', 'Old Osm Firm', 'a@osm.test', 'tender_esg', 'KE', 'consulting', 'osm', '', 'new', '2026-10-01', ?)").bind(at).run();
   const l = awardLead("rejected");

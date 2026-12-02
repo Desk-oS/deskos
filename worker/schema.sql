@@ -1,4 +1,4 @@
--- DeskOS D1 schema. Applied by CI on every deploy (idempotent); the Worker never runs DDL.
+-- Bidfold D1 schema. Applied by CI on every deploy (idempotent); the Worker never runs DDL.
 CREATE TABLE IF NOT EXISTS units (
   unit_id TEXT PRIMARY KEY,
   firm_name TEXT NOT NULL,
@@ -102,14 +102,14 @@ CREATE INDEX IF NOT EXISTS idx_outbox_to ON outbox(to_email, kind);
 CREATE TABLE IF NOT EXISTS mail_suppress (email TEXT PRIMARY KEY, reason TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS mail_kv (k TEXT PRIMARY KEY, v TEXT);
 
--- posting rails: platforms only, no handles until DeskOS has its own accounts
+-- posting rails: platforms only, no handles until Bidfold has its own accounts
 INSERT OR IGNORE INTO rails (rail, label) VALUES
   ('linkedin', 'LinkedIn page'), ('x', 'X'), ('facebook', 'Facebook page'), ('instagram', 'Instagram'),
   ('threads', 'Threads'), ('bsky', 'Bluesky'), ('mastodon', 'Mastodon'), ('youtube', 'YouTube'),
   ('tiktok', 'TikTok'), ('pinterest', 'Pinterest'), ('devto', 'DEV Community'), ('gbp', 'Google Business Profile');
 -- rails the press (press/press.py) publishes to or reports on; per_week is the press cadence, editable in the console
 INSERT OR IGNORE INTO rails (rail, label, per_week) VALUES
-  ('nostr', 'Nostr', 7), ('discord', 'Discord (DeskOS server)', 7), ('tumblr', 'Tumblr', 3), ('reddit', 'Reddit', 3),
+  ('nostr', 'Nostr', 7), ('discord', 'Discord (Bidfold server)', 7), ('tumblr', 'Tumblr', 3), ('reddit', 'Reddit', 3),
   ('medium', 'Medium', 3), ('quora', 'Quora', 3), ('itch', 'itch.io', 3), ('blogger', 'Blogger (desk-os.blogspot.com)', 3);
 
 -- press images (press/mediakit.py renders them in the runner; served at /m/<id>.png). base64 in parts so each
@@ -196,3 +196,11 @@ CREATE TABLE IF NOT EXISTS award_bids (
   PRIMARY KEY (notice_id, firm_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_award_bids_firm ON award_bids(firm_id);
+
+-- Customer-owned tender source keys (BYOK, 2026-12-02). One row per desk per source; the key is sealed with
+-- DESKOS_LICENSE_SECRET (AES-GCM) and is never returned to a page. `extra` holds the feed URL and header name
+-- for a customer's own OCDS/JSON portal.
+CREATE TABLE IF NOT EXISTS unit_source_keys (
+  unit_id TEXT NOT NULL, source TEXT NOT NULL, key_sealed TEXT NOT NULL DEFAULT '', extra TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT '', PRIMARY KEY (unit_id, source)
+) WITHOUT ROWID;
