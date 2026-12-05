@@ -1,0 +1,16 @@
+{
+ "venture": "Bidfold",
+ "per_day": 2,
+ "per_run": 1,
+ "hours": 48,
+ "brand_word": "bidfold",
+ "queries": [
+  "tender",
+  "RFQ",
+  "government procurement",
+  "bid writing",
+  "request for quotation",
+  "public tender deadline"
+ ],
+ "_note": "Two replies a day maximum. The rail only joins conversations that are already happening, adds one thing, and never links or names the product."
+}
