@@ -1,11 +1,16 @@
 {
  "replied": [
-  "at://did:plc:e6dteorocbtq6huokmbkaxoa/app.bsky.feed.post/3n3w7ieu2zc2h"
+  "at://did:plc:e6dteorocbtq6huokmbkaxoa/app.bsky.feed.post/3n3w7ieu2zc2h",
+  "at://did:plc:xalqoddlokzianapuhmfr5bu/app.bsky.feed.post/3n3widkzvgc2i"
  ],
  "day": {
-  "2026-12-05": 1
+  "2026-12-05": 2
  },
  "texts": [
-  "That workflow sounds solid; adding a 30\u2011day rolling window for the negative keyword list will keep the blocklist fresh without over\u2011pruning emerging terms."
+  "That workflow sounds solid; adding a 30\u2011day rolling window for the negative keyword list will keep the blocklist fresh without over\u2011pruning emerging terms.",
+  "Searing the short ribs first definitely helps lock in flavor, and a low simmer of around two hours typically pulls out that deep ruby color you\u2019re after. The bone\u2011to\u2011meat ratio you used should also give a rich, silky stock."
+ ],
+ "made": [
+  "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n3wkckobsk2x"
  ]
 }
