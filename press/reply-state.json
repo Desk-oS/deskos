@@ -2,19 +2,23 @@
  "replied": [
   "at://did:plc:e6dteorocbtq6huokmbkaxoa/app.bsky.feed.post/3n3w7ieu2zc2h",
   "at://did:plc:xalqoddlokzianapuhmfr5bu/app.bsky.feed.post/3n3widkzvgc2i",
-  "at://did:plc:nlsbyls7a6el7kamgg3tmlkh/app.bsky.feed.post/3n3wol4hhht22"
+  "at://did:plc:nlsbyls7a6el7kamgg3tmlkh/app.bsky.feed.post/3n3wol4hhht22",
+  "at://did:plc:vvmupj75dqjpemjznhn4qdae/app.bsky.feed.post/3n447jngkrd2k"
  ],
  "day": {
   "2026-12-05": 2,
-  "2026-12-06": 1
+  "2026-12-06": 1,
+  "2026-12-07": 1
  },
  "texts": [
   "That workflow sounds solid; adding a 30\u2011day rolling window for the negative keyword list will keep the blocklist fresh without over\u2011pruning emerging terms.",
   "Searing the short ribs first definitely helps lock in flavor, and a low simmer of around two hours typically pulls out that deep ruby color you\u2019re after. The bone\u2011to\u2011meat ratio you used should also give a rich, silky stock.",
-  "Including the 0.85\u202f$/lb cost for 303 versus 0.52\u202f$/lb for 304 lets you quantify the material saving, but the extra welding steps often consume more budget than that margin. A quick cost\u2011per\u2011process matrix can make that trade\u2011off crystal\u2011clear."
+  "Including the 0.85\u202f$/lb cost for 303 versus 0.52\u202f$/lb for 304 lets you quantify the material saving, but the extra welding steps often consume more budget than that margin. A quick cost\u2011per\u2011process matrix can make that trade\u2011off crystal\u2011clear.",
+  "You nailed the fact that the RFP is a Small Business Set\u2011Aside under FAR\u202f19.5, which limits the competition to qualifying firms. The specific mention of \u201cKrytox\u202f240ac 2\u202foz\u201d also hints at a niche need you can meet with a short\u2011lead supply chain."
  ],
  "made": [
   "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n3wkckobsk2x",
-  "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n3zdpvdzrs2r"
+  "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n3zdpvdzrs2r",
+  "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n44dum75r42r"
  ]
 }
