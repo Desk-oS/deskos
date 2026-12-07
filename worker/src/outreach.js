@@ -75,12 +75,12 @@ export function awardTouch(env, lead, stats) {
     subject = `${name}: after the ${clip(title, 60)} award`;
     middle = [intro, "", "Congratulations: the notice names you as the winner. You will know better than anyone what that bid cost: the CVs chased, the methodology rewritten at night, the security found somewhere.",
       "", "The firms you beat will be back with sharper prices next time. " + (field ? field + " " : "") + "The firms that keep winning are usually the ones who know what the last contract went for.",
-      "", `I built Bidfold so that small firms bid with what the big ones know: who won each contract in ${country}, at what price, against how many bidders, and the published reasons the other bids fell. I have the last 90 days of awards in ${country} in one table, free, and I would be glad to send it, with a free desk that brings the new tenders every morning.`];
+      "", `Bidfold gives small firms a clearer view of public-award history: who won each contract in ${country}, at what price, against how many bidders, and the published reasons the other bids fell. I have the last 90 days of awards in ${country} in one table, free, and I would be glad to send it, with a free desk that brings the new tenders every morning.`];
   } else {
     subject = `${name}: the ${clip(title, 60)} tender`;
     middle = [intro, "", "A bid like that takes weeks: the CVs chased, the methodology rewritten at night, the bid security found somewhere. Then the notice goes up with another name on the first line, and the weeks go with it.",
       "", (field ? `You are far from alone. ${field}` : "You are far from alone: most firms named in these notices win nothing in a year.") + " None of that is about how good a firm is at the work. It is about the parts of the bid nobody has time to check.",
-      "", `I built Bidfold so that small firms bid with what the big ones know: who won each contract in ${country}, at what price, against how many bidders, and the published reasons the other bids fell. I have the last 90 days of awards in ${country} in one table, free, and I would be glad to send it, with a free desk that brings the new tenders every morning.`];
+      "", `Bidfold gives small firms a clearer view of public-award history: who won each contract in ${country}, at what price, against how many bidders, and the published reasons the other bids fell. I have the last 90 days of awards in ${country} in one table, free, and I would be glad to send it, with a free desk that brings the new tenders every morning.`];
   }
   const body = [`Hello ${name} team,`, "", ...middle, "", "If you would like it, just reply to this email and I will send it. No card, nothing to sign.", "", sender, "Bidfold"].join("\n");
   return { subject: clip(subject, 180), body };
@@ -108,12 +108,12 @@ export function firstTouch(env, lead, notices = [], stats = null) {
         `This morning ${open.length === 1 ? "there is one open public tender" : `there are ${many} open public tenders`} for ${country} across the sources Bidfold reads. ${open.length === 1 ? "It" : "The next one to close"} (${sourceShort(n.source || "worldbank")}):`,
         `"${clip(n.title, 160)}"${n.org ? ` (${clip(n.org, 80)})` : ""}${n.deadline ? `, deadline ${n.deadline}` : ""}`,
         "",
-        `Finding a notice like that with four days to go usually costs a firm its weekend, and its best people their patience. I built Bidfold so it does not have to go that way: a free desk that gathers open tenders from ${SOURCE_COUNT} public sources (World Bank, UN agencies, the EU's TED and national portals) into one place every morning, beside ten calculators for the sums otherwise done at midnight (` + desk.examples.join(", ") + ").",
+        `Finding a notice like that with four days to go usually costs a firm its weekend, and its best people their patience. Bidfold is designed to make that easier: a free desk that gathers open tenders from ${SOURCE_COUNT} public sources (World Bank, UN agencies, the EU's TED and national portals) into one place every morning, beside ten calculators for the sums otherwise done at midnight (` + desk.examples.join(", ") + ").",
       ];
     } else {
       subject = `A quieter way to watch tenders in ${country}`;
       middle = [
-        `Tenders for ${country} come in waves, and the one that fits your firm tends to appear in the week nobody is looking. I built Bidfold to do the looking: a free desk that reads ${SOURCE_COUNT} public tender sources every morning (World Bank, UN agencies, the EU's TED and national portals) and keeps what is open beside ten calculators for tender sums (${desk.examples.join(", ")}).`,
+        `Tenders for ${country} come in waves, and the one that fits your firm tends to appear in the week nobody is looking. Bidfold helps with the watching: a free desk that reads ${SOURCE_COUNT} public tender sources every morning (World Bank, UN agencies, the EU's TED and national portals) and keeps what is open beside ten calculators for tender sums (${desk.examples.join(", ")}).`,
         "",
         "If you only want to decide faster, there is also a free bid / no-bid scorecard (an Excel sheet) that I can send along with the link.",
       ];
@@ -123,7 +123,7 @@ export function firstTouch(env, lead, notices = [], stats = null) {
     middle = [
       "You may know the moment: the quote went out clean, then the container sat two days longer than planned, or the duty and VAT came out different from what the client was told, and the margin quietly disappeared.",
       "",
-      `I built Bidfold for ${desk.audience}: a free web desk with ten working calculators (${desk.examples.join(", ")}), each showing its formula, and the same calculators as an Excel workbook.`,
+      `Bidfold is for ${desk.audience}: a free web desk with ten working calculators (${desk.examples.join(", ")}), each showing its formula, and the same calculators as an Excel workbook.`,
       "There is also a free one-page cheat sheet on the order of landed-cost sums, which I can send along with the link.",
     ];
   } else {
@@ -131,7 +131,7 @@ export function firstTouch(env, lead, notices = [], stats = null) {
     middle = [
       "A safari quote can look healthy on paper and still lose money once operator commission, park fees, levies and the exchange rate have each had their turn.",
       "",
-      `I built Bidfold for ${desk.audience}: a free web desk with ten working calculators (${desk.examples.join(", ")}), each showing its formula, and the same calculators as an Excel workbook.`,
+      `Bidfold is for ${desk.audience}: a free web desk with ten working calculators (${desk.examples.join(", ")}), each showing its formula, and the same calculators as an Excel workbook.`,
       "There is also a free cheat sheet on safari quote margins, which I can send along with the link.",
     ];
   }
