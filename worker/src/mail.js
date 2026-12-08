@@ -1,3 +1,4 @@
+import { coordinationClient } from './coordination.js';
 import { mixedBody } from "./mixed.js";
 // Bidfold mail over Gmail (2026-10-29): one personal Gmail with an app password, SMTPS 465.
 // The AttestOS pattern (wire / SMTP / MIME / outbox / lanes), host-configurable.
@@ -282,20 +283,17 @@ export async function sendNow(e, ctx, m, opts = {}) {
 export async function processOutbox(e, opts = {}) {
   const ls = lanes(e);
   if (!ls.length) return { sent: 0, failed: 0, reason: "no mail lane armed" };
+  const coordinator = coordinationClient(e);
+  if (!coordinator) return { sent: 0, failed: 0, reason: "mail coordination unavailable" };
   // e.MAIL_TEST_OPEN: test-only SMTP stand-in (a Worker binding can never be a function in production)
   const open = opts.open || (typeof e.MAIL_TEST_OPEN === "function" ? e.MAIL_TEST_OPEN : null) || ((l) => SmtpSession.open({ host: l.host, port: l.smtpPort, user: l.user, pass: l.pass }));
   const now = Date.now();
   const deadline = now + (opts.deadlineMs || 20000);
-  if (!opts.onlyId) {
-    const stale = new Date(now - 15 * 60000).toISOString();
-    await e.DB.batch([
-      e.DB.prepare("UPDATE outbox SET status = 'queued' WHERE status = 'sending' AND created_at < ? AND attempts < 5").bind(stale),
-      e.DB.prepare("UPDATE outbox SET status = 'failed', error = 'stopped mid-send 5 times; not retried' WHERE status = 'sending' AND created_at < ? AND attempts >= 5").bind(stale),
-    ]);
-  }
+  // Do not requeue stale 'sending' rows: the SMTP outcome may be unknown. An owner
+  // must reconcile them; an automatic retry could duplicate a successfully accepted email.
   const rows = opts.onlyId
-    ? ((await e.DB.prepare("SELECT id, to_email, subject, body, kind, ref, attempts FROM outbox WHERE id = ? AND status = 'queued'").bind(opts.onlyId).all()).results || [])
-    : ((await e.DB.prepare("SELECT id, to_email, subject, body, kind, ref, attempts FROM outbox WHERE status = 'queued' ORDER BY id LIMIT ?").bind(opts.max || 10).all()).results || []);
+    ? ((await e.DB.prepare("SELECT id, to_email, subject, body, kind, ref, attempts, lane FROM outbox WHERE id = ? AND status = 'queued'").bind(opts.onlyId).all()).results || [])
+    : ((await e.DB.prepare("SELECT id, to_email, subject, body, kind, ref, attempts, lane FROM outbox WHERE status = 'queued' ORDER BY id LIMIT ?").bind(opts.max || 10).all()).results || []);
   if (!rows.length) return { sent: 0, failed: 0 };
   const ctx = new Map();
   for (const l of ls) { const st = await laneState(e, l.id); if (laneUsable(st, now)) ctx.set(l.id, { lane: l, st, c: await laneCounts(e, l.id, now) }); }
@@ -311,6 +309,12 @@ export async function processOutbox(e, opts = {}) {
       const pinned = parent && parent.lane && ls.some((l) => l.id === parent.lane);
       const lc = pinned ? [ctx.get(parent.lane)].filter((x) => x && fits(x))[0] : [...ctx.values()].find(fits);
       if (!lc) continue;
+      // A denial or unknown outcome occurs before claiming the row: queued rows stay unchanged.
+      // An unused reservation is conservatively charged against the shared quota.
+      const attempt = crypto.randomUUID();
+      const allowed = await coordinator('reserve', { request_id: attempt, mailbox: lc.lane.user,
+        recipient: row.to_email, mail_class: cold ? 'cold' : 'transactional' });
+      if (!allowed) continue;
       const claim = await e.DB.prepare("UPDATE outbox SET status = 'sending', attempts = attempts + 1, lane = ? WHERE id = ? AND status = 'queued'").bind(lc.lane.id, row.id).run();
       if (!Number(claim.meta && claim.meta.changes || 0)) continue;
       // A bounce or opt-out can arrive after enqueue; check the suppression ledger
@@ -323,6 +327,12 @@ export async function processOutbox(e, opts = {}) {
       let attachments = [];
       if (opts.attachmentsFor) { try { attachments = (await opts.attachmentsFor(row)) || []; } catch { attachments = []; } }
       const mime = buildMime({ from: lc.lane.user, fromName: lc.lane.fromName, to: row.to_email, subject: row.subject, text: row.body, html: row.kind === "press", messageId, listUnsubscribe: unsub, listUnsubscribeMailto: cold ? lc.lane.user : undefined, inReplyTo: parent && parent.message_id || undefined, attachments });
+      // Recheck global suppression and coordinator health at the last durable boundary.
+      // On denial, hand the untouched row back; a failed restore remains quarantined in 'sending'.
+      if (!(await coordinator('consume', { request_id: attempt }))) {
+        await e.DB.prepare("UPDATE outbox SET status = 'queued', attempts = attempts - 1, lane = ? WHERE id = ? AND status = 'sending'").bind(row.lane ?? null, row.id).run();
+        continue;
+      }
       try {
         if (!lc.s) lc.s = await open(lc.lane);
         await lc.s.send(lc.lane.user, row.to_email, mime);
@@ -330,11 +340,12 @@ export async function processOutbox(e, opts = {}) {
         lc.c.hour++; if (cold) lc.c.cold++; else lc.c.tx++; sent++;
       } catch (er) {
         const err = er instanceof SmtpError ? er : new SmtpError("connection", 0, er && er.message || String(er));
-        const giveUp = err.permanent || Number(row.attempts) + 1 >= 5;
-        // a refused attempt still counts against the provider's limits: stamp it so the caps include it
-        await e.DB.prepare(`UPDATE outbox SET status = ?, error = ?${err.permanent ? ", sent_at = ?" : ""} WHERE id = ?`)
-          .bind(...[giveUp ? "failed" : "queued", err.message.slice(0, 300)].concat(err.permanent ? [new Date().toISOString()] : [], [row.id])).run();
-        if (giveUp) failed++;
+        // An unknown transport or bookkeeping outcome may follow SMTP acceptance. Never retry it
+        // automatically; explicit SMTP refusals may be failed, all uncertain outcomes are quarantined.
+        const definiteRefusal = Number(err.code) >= 400;
+        await e.DB.prepare(`UPDATE outbox SET status = ?, error = ?${definiteRefusal ? ", sent_at = ?" : ""} WHERE id = ?`)
+          .bind(...[definiteRefusal ? "failed" : "uncertain", err.message.slice(0, 300)].concat(definiteRefusal ? [new Date().toISOString()] : [], [row.id])).run();
+        failed++;
         if (err.failure === "recipient") {
           // a full / temporarily refusing mailbox is not a bounce (owner 2026-11-04)
           const soft = /\b(5\.2\.2|4\.\d\.\d+)\b|mailbox (is )?full|over (the )?quota|quota exceeded|insufficient (storage|space)|temporar/i.test(String(err.message || ""));

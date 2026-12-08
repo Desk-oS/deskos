@@ -47,6 +47,7 @@ export function makeEnv(over = {}) {
 }
 
 export function armMail(env, sent = []) {
+  env.MAIL_COORDINATOR_TEST = async () => true; // synthetic coordination, never a Worker binding
   env.MAILBOXES = '[{"id":"gm1","host":"smtp.gmail.com","fromName":"DeskOS","cold":12,"transactional":40,"hourly":10}]';
   env.MAILBOX_GM1_USER = "box@gmail.test";
   env.MAILBOX_GM1_PASS = "abcdabcdabcdabcd";
