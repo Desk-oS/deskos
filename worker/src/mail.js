@@ -313,6 +313,10 @@ export async function processOutbox(e, opts = {}) {
       if (!lc) continue;
       const claim = await e.DB.prepare("UPDATE outbox SET status = 'sending', attempts = attempts + 1, lane = ? WHERE id = ? AND status = 'queued'").bind(lc.lane.id, row.id).run();
       if (!Number(claim.meta && claim.meta.changes || 0)) continue;
+      // A bounce or opt-out can arrive after enqueue; check the suppression ledger
+      // again immediately before sending, for every mail kind.
+      const suppression = await e.DB.prepare("SELECT 1 AS x FROM mail_suppress WHERE lower(email) = ? LIMIT 1").bind(row.to_email.toLowerCase()).first();
+      if (suppression) { await e.DB.prepare("UPDATE outbox SET status = 'failed', error = 'suppressed' WHERE id = ?").bind(row.id).run(); continue; }
       const messageId = `<${crypto.randomUUID()}@${lc.lane.user.split("@")[1] || "deskos.local"}>`;
       if (cold && opts.isBlocked && (await opts.isBlocked(row.to_email))) { await e.DB.prepare("UPDATE outbox SET status = 'failed', error = 'suppressed' WHERE id = ?").bind(row.id).run(); continue; }
       const unsub = cold && opts.unsubscribeUrl ? await opts.unsubscribeUrl(row.to_email) : undefined;

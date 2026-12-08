@@ -381,6 +381,18 @@ test("first touches need a lane and a postal address, carry NO links (reply stop
   env.DB.db.exec("UPDATE leads SET status = 'new'");
   assert.equal((await queueFirstTouches(env)).queued, 0);
 });
+test("a bounce or stop recorded after enqueue blocks the queued message at send time", async () => {
+  const sent = armMail(env);
+  for (const kind of ["first", "weekly"]) {
+    const to = `${kind}@recipient.test`;
+    const id = await mail.enqueue(env, { to, subject: "x", body: "x", kind });
+    assert.ok(id);
+    env.DB.db.exec(`INSERT INTO mail_suppress (email, reason, at) VALUES ('${to}', 'bounced', '${iso()}')`);
+  }
+  await mail.processOutbox(env, { isBlocked: async () => false });
+  assert.equal(sent.length, 0);
+  assert.equal(env.DB.one("SELECT count(*) n FROM outbox WHERE status = 'failed' AND error = 'suppressed'").n, 2);
+});
 test("a press row (our own blog's post-by-email) goes out as HTML, untouched, with no unsubscribe header", async () => {
   const sent = armMail(env);
   env.DB.db.exec("INSERT INTO outbox (to_email, subject, body, kind, ref, created_at) VALUES ('me.secret@blogger.com', 'Open tenders in Kenya', '<p>Hello <a href=\"https://x/a\">x</a></p>', 'press', 'daily-x', '2026-11-04T00:00:00Z')");
