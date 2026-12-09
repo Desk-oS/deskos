@@ -43,3 +43,66 @@ test('coordinator client rejects unsafe URLs, malformed output, timeouts and red
  const malformed=coordinationClient({MAIL_COORDINATOR_URL:root,MAIL_COORDINATOR_TOKEN:token},async()=>new Response('{}',{status:200}));
  assert.equal(await malformed('reserve',{}),false);
 });
+
+test('backfills email and domain suppressions, repeat migration retains acknowledgement',async()=>{
+ const fs=await import('node:fs');const env=makeEnv();
+ env.DB.db.exec('DROP TRIGGER sync_mail_suppress_insert; DROP TRIGGER sync_mail_suppress_update; DROP TRIGGER sync_dnc_insert; DROP TRIGGER sync_dnc_update; DROP TABLE coordination_suppression_outbox');
+ env.DB.db.exec("INSERT INTO mail_suppress VALUES ('old@example.test','bounced','x'); INSERT INTO dnc VALUES ('example.test','owner','x')");
+ const migration=fs.readFileSync(new URL('../migrations/0001_coordination_suppression_outbox.sql',import.meta.url),'utf8');env.DB.db.exec(migration);
+ const {flushSuppressions}=await import('../src/suppression-sync.js');const calls=[];
+ assert.equal(await flushSuppressions(env.DB,async(op,data)=>{calls.push(data);return true}),true);
+ assert.ok(calls.some(x=>x.recipient==='old@example.test' && x.reason==='bounced'));
+ assert.ok(calls.some(x=>x.domain==='example.test' && x.reason==='opt-out'));
+ env.DB.db.exec(migration);
+ assert.equal(env.DB.one('SELECT COUNT(*) n FROM coordination_suppression_outbox WHERE revision>acknowledged_revision').n,0);
+});
+
+test('failed or incomplete suppression propagation holds queue exactly as it was',async()=>{
+ for(const mode of ['denied','overflow','missing']){
+  const env=makeEnv(),sent=armMail(env);const id=await enqueue(env,{to:'one@example.test',subject:'s',body:'b',kind:'first'});
+  if(mode==='missing')env.DB.db.exec('DROP TABLE coordination_suppression_outbox');
+  else for(let i=0;i<(mode==='overflow'?9:1);i++)env.DB.db.prepare('INSERT INTO dnc VALUES (?,?,?)').run(`u${i}@elsewhere.test`,'owner','x');
+  env.MAIL_COORDINATOR_TEST=async op=>mode!=='denied'||op!=='suppress';
+  const before=env.DB.one('SELECT * FROM outbox WHERE id=?',id);
+  assert.equal((await processOutbox(env)).reason,'suppression synchronization pending');
+  assert.deepEqual(env.DB.one('SELECT * FROM outbox WHERE id=?',id),before);assert.equal(sent.length,0);
+ }
+});
+
+test('changed suppression revision during network call remains pending',async()=>{
+ const env=makeEnv();env.DB.db.exec("INSERT INTO mail_suppress VALUES ('one@example.test','unsubscribed','x')");
+ const {flushSuppressions}=await import('../src/suppression-sync.js');
+ assert.equal(await flushSuppressions(env.DB,async()=>{env.DB.db.exec("UPDATE mail_suppress SET reason='bounced' WHERE email='one@example.test'");return true}),false);
+ assert.equal(env.DB.one('SELECT revision-acknowledged_revision n FROM coordination_suppression_outbox').n,2);
+ assert.equal(await flushSuppressions(env.DB,async()=>true),true);
+});
+
+test('stop, domain DNC or changed queue state during consume prevents send without erasing stop',async()=>{
+ for(const type of ['email','domain','row']){
+  const env=makeEnv(),sent=armMail(env);const id=await enqueue(env,{to:'one@example.test',subject:'s',body:'b',kind:'first'});
+  env.MAIL_COORDINATOR_TEST=async op=>{if(op==='consume'){
+    if(type==='email')env.DB.db.exec("INSERT INTO mail_suppress VALUES ('one@example.test','unsubscribed','x')");
+    if(type==='domain')env.DB.db.exec("INSERT INTO dnc VALUES ('example.test','owner','x')");
+    if(type==='row')env.DB.db.prepare("UPDATE outbox SET status='failed',error='stopped' WHERE id=?").run(id);
+   }return true};
+  const {isBlocked}=await import('../src/outreach.js');
+  await processOutbox(env,{isBlocked:email=>isBlocked(env.DB,email)});
+  assert.equal(sent.length,0);
+  assert.equal(env.DB.one('SELECT status FROM outbox WHERE id=?',id).status,type==='row'?'failed':'queued');
+ }
+});
+
+test('concurrent send attempts claim a single row at most once',async()=>{
+ const env=makeEnv(),sent=armMail(env);await enqueue(env,{to:'one@example.test',subject:'s',body:'b',kind:'first'});
+ let reserves=0,release;const gate=new Promise(r=>release=r);
+ env.MAIL_COORDINATOR_TEST=async op=>{if(op==='reserve'){if(++reserves===2)release();await gate;}return true};
+ await Promise.all([processOutbox(env),processOutbox(env)]);assert.equal(sent.length,1);
+});
+
+test('post-acceptance database error quarantines row and does not retry',async()=>{
+ const env=makeEnv(),sent=armMail(env),id=await enqueue(env,{to:'one@example.test',subject:'s',body:'b',kind:'first'});
+ const old=env.DB.prepare.bind(env.DB);let once=true;
+ env.DB.prepare=sql=>{if(once&&sql.startsWith("UPDATE outbox SET status = 'sent'")){once=false;throw Error('synthetic db error')}return old(sql)};
+ await processOutbox(env);assert.equal(env.DB.one('SELECT status FROM outbox WHERE id=?',id).status,'uncertain');
+ await processOutbox(env);assert.equal(sent.length,1);
+});

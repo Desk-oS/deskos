@@ -1,4 +1,5 @@
 import { coordinationClient } from './coordination.js';
+import { flushSuppressions, hasPendingSuppressions } from './suppression-sync.js';
 import { mixedBody } from "./mixed.js";
 // Bidfold mail over Gmail (2026-10-29): one personal Gmail with an app password, SMTPS 465.
 // The AttestOS pattern (wire / SMTP / MIME / outbox / lanes), host-configurable.
@@ -285,6 +286,7 @@ export async function processOutbox(e, opts = {}) {
   if (!ls.length) return { sent: 0, failed: 0, reason: "no mail lane armed" };
   const coordinator = coordinationClient(e);
   if (!coordinator) return { sent: 0, failed: 0, reason: "mail coordination unavailable" };
+  if (!(await flushSuppressions(e.DB, coordinator))) return { sent: 0, failed: 0, reason: "suppression synchronization pending" };
   // e.MAIL_TEST_OPEN: test-only SMTP stand-in (a Worker binding can never be a function in production)
   const open = opts.open || (typeof e.MAIL_TEST_OPEN === "function" ? e.MAIL_TEST_OPEN : null) || ((l) => SmtpSession.open({ host: l.host, port: l.smtpPort, user: l.user, pass: l.pass }));
   const now = Date.now();
@@ -330,6 +332,15 @@ export async function processOutbox(e, opts = {}) {
       // Recheck global suppression and coordinator health at the last durable boundary.
       // On denial, hand the untouched row back; a failed restore remains quarantined in 'sending'.
       if (!(await coordinator('consume', { request_id: attempt }))) {
+        await e.DB.prepare("UPDATE outbox SET status = 'queued', attempts = attempts - 1, lane = ? WHERE id = ? AND status = 'sending'").bind(row.lane ?? null, row.id).run();
+        continue;
+      }
+      // Recheck local safety after the remote call; a later stop can still race SMTP.
+      // A changed state is never overwritten; an unchanged claim returns to queue.
+      const current = await e.DB.prepare("SELECT status FROM outbox WHERE id = ?").bind(row.id).first();
+      const localStop = await e.DB.prepare("SELECT 1 AS x FROM mail_suppress WHERE lower(email) = ? LIMIT 1").bind(row.to_email.toLowerCase()).first();
+      const blocked = cold && opts.isBlocked && await opts.isBlocked(row.to_email);
+      if (!current || current.status !== 'sending' || localStop || blocked || await hasPendingSuppressions(e.DB)) {
         await e.DB.prepare("UPDATE outbox SET status = 'queued', attempts = attempts - 1, lane = ? WHERE id = ? AND status = 'sending'").bind(row.lane ?? null, row.id).run();
         continue;
       }
