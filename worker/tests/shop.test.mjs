@@ -203,3 +203,31 @@ test("packages carry no hidden promos: the price on the page is the price", asyn
     assert.ok(!/promo|BIDDESK49|founding|discount/i.test(html), id + " has no promo line");
   }
 });
+
+test("an old confirm link cannot put a subscriber who left back on the Monday email", async () => {
+  const sent = armMail(env);
+  await site("/tenders/subscribe", { email: "back@firm.test", country_code: "KE" });
+  const first = linkIn(sent.find((s) => s.to === "back@firm.test").mime, /https:\/\/deskos\.test\/tenders\/confirm\?e=[^\s]+&t=[0-9a-f]{32}/);
+  assert.equal((await call(first.pathname + first.search)).status, 200);
+  assert.equal(env.DB.one("SELECT status FROM subscribers WHERE email = 'back@firm.test'").status, "active");
+  await env.DB.prepare("UPDATE subscribers SET status = 'left' WHERE email = 'back@firm.test'").run();
+  const again = await call(first.pathname + first.search);
+  assert.equal(again.status, 409);
+  assert.equal(env.DB.one("SELECT status FROM subscribers WHERE email = 'back@firm.test'").status, "left"); // the old link is not a new request
+  assert.equal((await weeklyDigests(env)).queued, 0);
+});
+
+test("subscribing never erases an earlier stop, and never claims an email that was not sent", async () => {
+  const sent = armMail(env);
+  await env.DB.prepare("INSERT INTO mail_suppress (email, reason, at) VALUES ('stopped@firm.test', 'unsubscribed', '2026-01-01T00:00:00Z')").run();
+  const r = await site("/tenders/subscribe", { email: "stopped@firm.test", country_code: "KE" });
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.match(body.message, /previously asked us to stop/i);
+  assert.equal(env.DB.one("SELECT reason FROM mail_suppress WHERE email = 'stopped@firm.test'").reason, "unsubscribed"); // stop survives the form
+  assert.ok(!sent.some((s) => s.to === "stopped@firm.test"), "no mail to a suppressed address");
+  assert.equal(env.DB.one("SELECT status FROM subscribers WHERE email = 'stopped@firm.test'").status, "pending");
+  const start = await site("/start", { email: "stopped@firm.test", desk: "tender_esg" });
+  assert.equal(start.status, 409);
+  assert.equal(env.DB.one("SELECT reason FROM mail_suppress WHERE email = 'stopped@firm.test'").reason, "unsubscribed");
+});

@@ -22,7 +22,7 @@ class Stmt {
 }
 
 export class FakeD1 {
-  constructor() { this.db = new DatabaseSync(":memory:"); this.db.exec(SCHEMA); this.queries = 0; }
+  constructor() { this.db = new DatabaseSync(":memory:"); this.db.exec(SCHEMA); this.db.exec(fs.readFileSync(path.join(here, "..", "migrations", "0001_coordination_suppression_outbox.sql"), "utf8")); this.queries = 0; }
   prepare(sql) { this.queries++; return new Stmt(this.db, sql); }
   async batch(stmts) {
     this.db.exec("BEGIN");
@@ -47,6 +47,7 @@ export function makeEnv(over = {}) {
 }
 
 export function armMail(env, sent = []) {
+  env.MAIL_COORDINATOR_TEST = async () => true; // synthetic coordination, never a Worker binding
   env.MAILBOXES = '[{"id":"gm1","host":"smtp.gmail.com","fromName":"DeskOS","cold":12,"transactional":40,"hourly":10}]';
   env.MAILBOX_GM1_USER = "box@gmail.test";
   env.MAILBOX_GM1_PASS = "abcdabcdabcdabcd";

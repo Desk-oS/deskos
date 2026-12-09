@@ -863,7 +863,13 @@ async function route(request, env, ctx) {
           const em = String(url.searchParams.get("e") || "").trim().toLowerCase().slice(0, 200);
           const purpose = path.endsWith("confirm") ? "confirm" : "leave";
           if (!(await checkSubToken(env, em, purpose, url.searchParams.get("t")))) return html(messagePage("Link incomplete", "That link is incomplete. Reply to the email instead and we will sort it out.", false), 400);
-          if (purpose === "confirm") { await confirmSub(env, em); return html(messagePage("You are on the Monday email", "Thank you. Your first email arrives on the next run with open notices for your country. Every email has a one-click way out.", true)); }
+          if (purpose === "confirm") {
+            const state = await confirmSub(env, em);
+            if (state === "active") return html(messagePage("You are on the Monday email", "Thank you. Your first email arrives on the next run with open notices for your country. Every email has a one-click way out.", true));
+            // A person who left stays left: an old link is not a new request.
+            if (state === "left") return html(messagePage("This address has left the list", "It asked us to stop, so this older link cannot put it back on. If you do want the Monday email again, subscribe from the tenders page and confirm the new link.", false), 409);
+            return html(messagePage("This link is no longer needed", "There is no sign-up waiting for confirmation for this address. Subscribe again from the tenders page if you want the Monday email.", false), 409);
+          }
           await leaveSub(env, em);
           return html(messagePage("You have left the Monday email", "No more Monday emails will be sent to this address. You are welcome back any time.", true));
         }
@@ -916,6 +922,8 @@ async function route(request, env, ctx) {
           if (!mail.mailArmed(env)) return json({ ok: false, error: "Sign-ups open soon: email is not set up yet." }, 503);
           if (!(await meterTake(env.DB, `signup_ip:${ip}`, CAPS.signups_ip_day))) return json({ ok: false, error: "Too many sign-ups from your network today. Try again tomorrow." }, 429);
           const email = String(body.email || "").trim().toLowerCase();
+          // A stop or bounce is not erased by a form post: say so instead of claiming a link.
+          if (isEmail(email) && (await env.DB.prepare("SELECT 1 AS x FROM mail_suppress WHERE lower(email) = ?").bind(email).first())) return json({ ok: false, error: "This address asked us not to email it, so we have not sent a desk link. Reply to any Bidfold email if you want that changed." }, 409);
           const existing = isEmail(email) ? await env.DB.prepare("SELECT * FROM units WHERE email = ? AND desk = ? LIMIT 1").bind(email, String(body.desk || "")).first() : null;
           if (existing) {
             await sendDeskLink(env, ctx, existing, await deskLink(env, existing), "relink");
@@ -924,8 +932,6 @@ async function route(request, env, ctx) {
           if (!(await meterTake(env.DB, "signup", CAPS.signups_day))) return json({ ok: false, error: "Bidfold has reached today's sign-up limit. Try again tomorrow." }, 429);
           let u;
           try { u = await createUnit(env, { ...body, source: "signup" }); } catch (er) { return json({ ok: false, error: er.message }, 400); }
-          // signing up is consent: lift an earlier cold-email unsubscribe for desk mail (bounces stay suppressed)
-          await env.DB.prepare("DELETE FROM mail_suppress WHERE email = ? AND reason = 'unsubscribed'").bind(u.email).run();
           await sendDeskLink(env, ctx, u, await deskLink(env, u), "new");
           return json({ ok: true, message: `Done. Your desk link is on its way to ${u.email}. Check spam if it is not there in a few minutes.` });
         }
