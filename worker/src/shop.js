@@ -221,8 +221,12 @@ export async function subscribe(env, ctx, body) {
   }
   await env.DB.prepare("INSERT INTO subscribers (email, country_code, keywords, status, created_at) VALUES (?, ?, ?, 'pending', ?) ON CONFLICT(email) DO UPDATE SET country_code = excluded.country_code, keywords = excluded.keywords, status = 'pending'")
     .bind(email, cc, kws, at).run();
-  // asking to subscribe is consent for this email only; an earlier unsubscribe from cold mail is lifted
-  await env.DB.prepare("DELETE FROM mail_suppress WHERE email = ? AND reason = 'unsubscribed'").bind(email).run();
+  // An earlier stop or bounce is never erased by a form submission. Suppression covers cold
+  // outreach and desk mail, so removing the row here could restart cold contact with someone
+  // who opted out. The request is recorded, but no email is sent while suppression stands and
+  // the reply says so instead of promising an email that the queue will refuse.
+  const suppressed = await env.DB.prepare("SELECT 1 AS x FROM mail_suppress WHERE lower(email) = ?").bind(email).first();
+  if (suppressed) return { ok: true, message: "We have your request for this country. This address previously asked us to stop emailing, so nothing has been sent and our team reviews that first. Reply to any Bidfold email if you want the block lifted." };
   await mail.sendNow(env, ctx, { to: email, kind: "welcome", ref: "subscribe", subject: `Confirm: open tenders in ${countryName(cc)}, every Monday`, body: [
     "Hello,", "",
     `Someone (we hope you) asked for a short Monday email with the open tenders in ${countryName(cc)}, gathered from ${SOURCE_COUNT} public sources (World Bank, UN agencies, the EU's TED and national portals).`, "",
@@ -232,8 +236,13 @@ export async function subscribe(env, ctx, body) {
 }
 
 export async function confirmSub(env, email) {
-  const r = await env.DB.prepare("UPDATE subscribers SET status = 'active', confirmed_at = ? WHERE email = ? AND status != 'active'").bind(nowIso(), email).run();
-  return Number(r.meta && r.meta.changes) > 0;
+  // Only a sign-up that is waiting for its double opt-in may become active. The confirm
+  // link is deterministic and never expires, so a looser condition would let an old link
+  // revive a subscriber who left. Returns the resulting state so the page can be truthful.
+  const r = await env.DB.prepare("UPDATE subscribers SET status = 'active', confirmed_at = ? WHERE email = ? AND status = 'pending'").bind(nowIso(), email).run();
+  if (Number(r.meta && r.meta.changes) > 0) return "active";
+  const row = await env.DB.prepare("SELECT status FROM subscribers WHERE email = ?").bind(email).first();
+  return row ? String(row.status || "unknown") : "absent";
 }
 export async function leaveSub(env, email) {
   await env.DB.prepare("UPDATE subscribers SET status = 'left' WHERE email = ?").bind(email).run();
