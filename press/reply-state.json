@@ -6,7 +6,8 @@
   "at://did:plc:vvmupj75dqjpemjznhn4qdae/app.bsky.feed.post/3n447jngkrd2k",
   "at://did:plc:zltowou2nfvlahomxggaw42y/app.bsky.feed.post/3n46h2ndl2l26",
   "at://did:plc:vvmupj75dqjpemjznhn4qdae/app.bsky.feed.post/3n4bahdhpnf2a",
-  "at://did:plc:vvmupj75dqjpemjznhn4qdae/app.bsky.feed.post/3n4dwj2n6cy2i"
+  "at://did:plc:vvmupj75dqjpemjznhn4qdae/app.bsky.feed.post/3n4dwj2n6cy2i",
+  "at://did:plc:nlsbyls7a6el7kamgg3tmlkh/app.bsky.feed.post/3n4g6mcxvoe2s"
  ],
  "day": {
   "2026-12-05": 2,
@@ -14,7 +15,8 @@
   "2026-12-07": 1,
   "2026-12-08": 1,
   "2026-12-09": 1,
-  "2026-12-11": 1
+  "2026-12-11": 1,
+  "2026-12-12": 1
  },
  "texts": [
   "That workflow sounds solid; adding a 30\u2011day rolling window for the negative keyword list will keep the blocklist fresh without over\u2011pruning emerging terms.",
@@ -23,7 +25,8 @@
   "You nailed the fact that the RFP is a Small Business Set\u2011Aside under FAR\u202f19.5, which limits the competition to qualifying firms. The specific mention of \u201cKrytox\u202f240ac 2\u202foz\u201d also hints at a niche need you can meet with a short\u2011lead supply chain.",
   "You\u2019re right that the 9th character of the solicitation number is the key to identifying the award type. In 2025 the SoCal cluster logged 273 proposal-numbered awards, showing the scale you can compete against.",
   "You correctly identified the Small Business Set\u2011Aside under FAR\u202f19.5; the solicitation also specifies a 60\u2011day bid submission window. This limits the time you have to prepare and submit your proposal.",
-  "You\u2019re right the notice is a Small Business Set\u2011Aside under FAR\u202f19.5, so only qualified firms can bid. The posting also notes a 90\u2011day lead\u2011time for GRX\u2011810 powder, giving you a clear window to secure supply before the 60\u2011day bid deadline."
+  "You\u2019re right the notice is a Small Business Set\u2011Aside under FAR\u202f19.5, so only qualified firms can bid. The posting also notes a 90\u2011day lead\u2011time for GRX\u2011810 powder, giving you a clear window to secure supply before the 60\u2011day bid deadline.",
+  "You\u2019re spot on that the RFQ goes beyond just the Ti\u20116\u20114 grade. Expect to submit a mill test report confirming the ASTM\u202fB348 bar condition and the required certification traceability."
  ],
  "made": [
   "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n3wkckobsk2x",
@@ -31,6 +34,7 @@
   "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n44dum75r42r",
   "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n46q2v245j2x",
   "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n4bk35n2dn2x",
-  "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n4ec7vccgb2h"
+  "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n4ec7vccgb2h",
+  "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n4gsfqqnh52f"
  ]
 }
