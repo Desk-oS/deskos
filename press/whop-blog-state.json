@@ -6,11 +6,12 @@
   "https://bidfold-store.pages.dev/answers/is-there-a-free-version/",
   "https://bidfold-store.pages.dev/answers/what-is-bidfold/",
   "https://bidfold-store.pages.dev/answers/which-countries-are-covered/",
-  "https://bidfold-store.pages.dev/answers/which-tender-sources-does-bidfold-read/"
+  "https://bidfold-store.pages.dev/answers/which-tender-sources-does-bidfold-read/",
+  "https://bidfold-store.pages.dev/writing/bidfold-tender-discovery-and-bid-tooling-in-plain-terms/"
  ],
  "last": {
-  "at": "2026-12-12T03:46:00+00:00",
-  "title": "Which tender sources does Bidfold read?",
-  "url": "https://bidfold-store.pages.dev/answers/which-tender-sources-does-bidfold-read/"
+  "at": "2026-12-13T02:22:00+00:00",
+  "title": "Bidfold: tender discovery and bid tooling, in plain terms",
+  "url": "https://bidfold-store.pages.dev/writing/bidfold-tender-discovery-and-bid-tooling-in-plain-terms/"
  }
 }
