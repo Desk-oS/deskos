@@ -327,12 +327,12 @@ const COMPARE_ROWS = [
   ["Subcontract radar and dossier", [0, "radar", "radar + monthly dossier", "radar + monthly dossier"]],
   ["Tender Readiness Pack (4 documents)", [0, 1, 1, 1]],
   ["Daily digest email, auto-scoring, CSV export", [0, 1, 1, 1]],
-  ["Your own API keys for key-gated sources", [0, "SAM.gov", "SAM.gov", "every source, plus your own portal"]],
+  ["Customer-owned SAM.gov API key", [0, 1, 1, 1]],
   ["Bid / No-Bid Memos a month", [0, 0, 1, 6]],
   ["Bid Checks a month", [0, 0, 1, 6]],
   ["Monthly win/loss report", [0, 0, 1, 1]],
   ["Onboarding call and priority answers", [0, 0, 1, 1]],
-  ["We wire one extra tender portal for you", [0, 0, 0, 1]],
+  ["Compatible customer-supplied OCDS/JSON feed", [0, 0, 0, 1]],
   ["Quarterly strategy call arranged by email", [0, 0, 0, 1]],
 ];
 function cell(v) {
@@ -352,7 +352,7 @@ export function plansPage(env) {
 <h2>How payment works</h2><div class="card small">
 <p>Checkout is Whop, in US dollars, monthly. Use the same email as your desk: paid access follows verified Whop payment and membership events. Cancelling at period end keeps access until the paid period ends; cancelling a past-due membership ends access immediately. Other cancellations and expiry follow Whop’s authoritative membership state.</p>
 <p>No card is needed for the free desk, the calculators, the tender pages or the Monday email. Every price here is the price: no setup fee, no per-seat maths, no annual lock-in.</p>
-<p>Questions before you pay? Reply to any Bidfold email and a person answers. ${esc(BRAND.company)}, ${esc(BRAND.address)}.</p></div>`, { description: "Bidfold packages: free desk, Pro at $49, Bid Desk at $190 and Complete at $399 a month, with Complete covering every software feature and human services arranged by email.", nav: true });
+<p>Questions before you pay? Reply to any Bidfold email and a person answers. ${esc(BRAND.address)}.</p></div>`, { description: "Bidfold packages: free desk, Pro at $49, Bid Desk at $190 and Complete at $399 a month, with Complete covering every software feature and human services arranged by email.", nav: true });
 }
 
 // ---------------------------------------------------------------- /free: every free thing in one place

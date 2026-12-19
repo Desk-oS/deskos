@@ -3,7 +3,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import worker, { createUnit } from "../src/index.js";
-import { PRODUCTS, PLANS } from "../src/catalog.js";
+import { BRAND, PRODUCTS, PLANS } from "../src/catalog.js";
 import { weeklyDigests, resolveProduct } from "../src/shop.js";
 import { adminHeaders, armMail, ctx, makeEnv, mimeText, mockFetch, req, signWhop, wbPayload } from "./helpers.mjs";
 
@@ -44,7 +44,11 @@ test("/plans puts the four packages side by side with the all-in-one line", asyn
   for (const id of ["free", "pro", "bid_desk", "complete"]) assert.match(body, new RegExp(PLANS[id].name));
   assert.match(body, /Side by side/);
   assert.match(body, /Bid Checks a month/);
-  assert.match(body, /every source, plus your own portal/);
+  assert.match(body, /Customer-owned SAM\.gov API key/);
+  assert.match(body, /Compatible customer-supplied OCDS\/JSON feed/);
+  assert.doesNotMatch(body, /every source, plus your own portal|We wire one extra tender portal for you/);
+  assert.ok(body.includes(BRAND.address), "the footer carries the full address");
+  assert.ok(!body.includes(`${BRAND.company}, ${BRAND.address}`), "the company is not duplicated before an address that already contains it");
 });
 
 test("product resolution: metadata first, then plan ids; unknown plans are ignored; no ids at all means Pro", () => {
