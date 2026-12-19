@@ -4,7 +4,7 @@
 // first line); firms that lost are never named on Bidfold pages.
 import { layout } from "./pages.js";
 import { clip, esc } from "./lib.js";
-import { SOURCE_COUNT } from "./catalog.js";
+import { PLANS, SOURCE_COUNT } from "./catalog.js";
 
 export const AWARD_COUNTRIES = {
   KE: "Kenya", UG: "Uganda", TZ: "Tanzania", RW: "Rwanda", ET: "Ethiopia", ZM: "Zambia", ZW: "Zimbabwe", MW: "Malawi", MZ: "Mozambique",
@@ -64,16 +64,16 @@ export const money = (cur, amt) => (amt > 0 ? `${cur || ""} ${Math.round(amt).to
 export const COMPARE_DATE = "5 November 2026";
 export const COMPARE_SOURCES = [["Jorpex pricing", "https://jorpex.com/pricing/"], ["Devex Pro Funding pricing", "https://pgs.devex.com/devex-pro-funding/"]];
 export const COMPARE = [
-  ["Price", "Free desk $0 · Pro $19 a month · Bid Desk $69 a month", "$49 or $149 a month (35% less paid yearly)", "$99 a month billed yearly, or $189 monthly"],
+  ["Price", `Free desk ${PLANS.free.price} · Pro ${PLANS.pro.price} · Bid Desk ${PLANS.bid_desk.price} · Complete ${PLANS.complete.price}`, "$49 or $149 a month (35% less paid yearly)", "$99 a month billed yearly, or $189 monthly"],
   ["Open tenders every morning", `Yes: ${SOURCE_COUNT} public sources, free for one region`, "Yes: realtime alerts and AI summaries", "Yes: funding and tenders from 850+ sources, with news and analysis"],
   ["Who won, at what price, against how many bidders", "Yes: Award Radar, every World Bank award notice in 18 countries", "Not listed", "A contract award and shortlist database is listed"],
   ["Why other bids were set aside (published reasons)", "Yes, by country and sector", "Not listed", "Not listed"],
-  ["Price range of the evaluated bids", "Yes, on Pro and in every memo", "Not listed", "Not listed"],
+  ["Price range of the evaluated bids", "Yes, on Pro and above", "Not listed", "Not listed"],
   ["Cost to bid on the notice (bid security, fee)", "Yes where the portal publishes it (Kenya PPIP today)", "Not listed", "Not listed"],
   ["Reserved tenders (Kenya AGPO)", "Yes: type AGPO in your keywords", "Not listed", "Not listed"],
   ["Subcontract radar: foreign firms that just won in your country", "Yes", "Not listed", "Not listed"],
-  ["A person checks your bid pack before you submit", "Bid Check $39, one a month inside Bid Desk", "Not listed", "Not listed"],
-  ["A person writes your bid / no-bid memo", "$29, one a month inside Bid Desk", "Not listed", "Not listed"],
+  ["A person checks your bid pack before you submit", "One a month inside Bid Desk; six inside Complete", "Not listed", "Not listed"],
+  ["A person writes your bid / no-bid memo", "One a month inside Bid Desk; six inside Complete", "Not listed", "Not listed"],
   ["Free to start", "Yes, no card, no time limit", "14-day trial", "5-day trial"],
 ];
 

@@ -54,6 +54,9 @@ test("product resolution: metadata first, then plan ids; unknown plans are ignor
   assert.equal(resolveProduct(env, { plan: { id: "plan_m" } }), "memo");
   assert.equal(resolveProduct(env, { plan_id: "plan_p" }), "pro");
   assert.equal(resolveProduct(env, { plan_id: "plan_x" }), "");
+  assert.equal(resolveProduct(env, { user: { email: "nobody@example.test" } }), "", "a missing plan is not guessed as Pro");
+  assert.equal(resolveProduct(env, { variant_id: "plan_p" }), "pro", "current v1 variant ids resolve");
+  assert.equal(resolveProduct(env, { payment: { variant_id: "plan_m" } }), "memo", "nested refund payments resolve");
 });
 
 test("the free desk on Whop never resolves to a paid product, even with no plan ids configured", () => {
@@ -93,8 +96,12 @@ test("memo: one order per payment, intake, owner notified, delivery emailed, ref
   assert.equal(env.DB.one("SELECT status FROM orders").status, "delivered");
   assert.match(mimeText(sent.filter((s) => s.to === "buyer@firm.test").pop().mime), /Decision: BID/);
   assert.match(await (await call(link.pathname + link.search)).text(), /Decision: BID/);
-  await whop({ type: "refund.created", data: { id: "rfnd_1", payment: { id: "pay_1" }, amount: 49 } }, "w4"); // Whop's real shape: no plan, own id
+  const refund = (status) => ({ type: "refund.created", data: { id: "rfnd_1", status, payment: { id: "pay_1" }, amount: 49 } }); // no plan: match the original payment
+  await whop(refund("pending"), "w4");
+  assert.equal(env.DB.one("SELECT status FROM orders").status, "delivered", "a pending refund does not close the order");
+  await whop(refund("succeeded"), "w5");
   assert.equal(env.DB.one("SELECT status FROM orders").status, "refunded");
+  assert.equal(env.DB.one("SELECT final FROM payment_reversals WHERE reversal_id = 'rfnd_1'").final, 1);
   const lst = await (await call("/api/orders", { headers: adminHeaders(env) })).json();
   assert.equal(lst.orders.length, 1);
 });
@@ -117,17 +124,18 @@ test("pack: files only through the signed order link, as real Office files, and 
   assert.equal((await call(`${link.pathname}/file/Bidfold-Compliance-Matrix.xlsx`)).status, 403);
   assert.equal(fs.existsSync(new URL("../assets/files/Bidfold-Compliance-Matrix.xlsx", import.meta.url)), false, "paid files are not public assets");
   assert.equal(fs.existsSync(new URL("../assets/files/Bidfold-Compliance-Matrix.xlsx", import.meta.url)), false, "no legacy-named paid file either");
-  await whop({ type: "payment.refunded", data: { id: "pay_p", product: { metadata: { deskos_product: "pack" } }, user: { email: "p@firm.test" } } }, "k2");
+  await whop({ type: "payment.refunded", data: { id: "pay_p", status: "paid", substatus: "refunded", product: { metadata: { deskos_product: "pack" } }, user: { email: "p@firm.test" } } }, "k2");
+  assert.equal(env.DB.one("SELECT final FROM payment_reversals WHERE payment_id = 'pay_p'").final, 1);
   assert.equal((await call(`${link.pathname}/file/Bidfold-Compliance-Matrix.xlsx${link.search}`)).status, 403);
 });
 
-test("Bid Desk: carries Pro, one running order across renewals, ends cleanly", async () => {
+test("Bid Desk: activates its own tier, keeps one running order across renewals, ends cleanly", async () => {
   const sent = armMail(env);
   const u = await createUnit(env, { firm_name: "Acme Eng", email: "bd@acme.test", desk: "tender_esg", country_code: "KE" });
   const ev = (type, id) => whop({ type, data: { id, product: { metadata: { deskos_product: "bid_desk" } }, user: { email: "bd@acme.test" } } }, id);
   const a = await ev("payment.succeeded", "b1");
   assert.equal(a.created, true);
-  assert.equal(env.DB.one("SELECT plan FROM units WHERE unit_id = ?", u.unit_id).plan, "pro");
+  assert.equal(env.DB.one("SELECT plan FROM units WHERE unit_id = ?", u.unit_id).plan, "bid_desk");
   assert.match(mimeText(sent.find((s) => /Bid Desk/.test(mimeText(s.mime))).mime), /\/os\/tender-/);
   assert.equal((await ev("membership.activated", "b2")).created, false);
   assert.equal((await ev("payment.succeeded", "b3")).created, false); // renewal

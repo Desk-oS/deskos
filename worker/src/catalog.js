@@ -67,19 +67,24 @@ export const FEED = {
 export const SIGNAL_LIMIT = { free: 25, pro: 200, bid_desk: 1000, complete: 5000 };
 export const PLAN_RANK = { free: 0, pro: 1, bid_desk: 2, complete: 3 };
 export function atLeast(plan, need) {
-  return (PLAN_RANK[plan] === undefined ? 0 : PLAN_RANK[plan]) >= (PLAN_RANK[need] === undefined ? 0 : PLAN_RANK[need]);
+  // Unknown plans and ranks fail closed; treating either as zero could grant a paid feature.
+  if (!Object.hasOwn(PLAN_RANK, plan) || !Object.hasOwn(PLAN_RANK, need)) return false;
+  return PLAN_RANK[plan] >= PLAN_RANK[need];
 }
 // What a package opens. One table, used by the pages, the desk API and the cron.
 export const ENTITLEMENTS = {
   regions_all: "pro", sources_choose: "pro", keyword_sources: "pro", awards_year: "pro", subcontract_radar: "pro",
   readiness_pack: "pro", digest: "pro", auto_score: "pro", csv_export: "pro", byok_sources: "pro",
-  memo_month: "bid_desk", bid_check_month: "bid_desk", win_loss_report: "bid_desk", onboarding_call: "bid_desk",
-  memos_six: "complete", bid_checks_six: "complete", source_onboarding: "complete", saved_rates: "complete", strategy_call: "complete",
+  // Human desk services are fulfilled by the operator after intake; the Worker does not
+  // automate them. No monthly allowance is enforced by this access-control map.
+  human_bid_desk_service: "bid_desk",
+  human_complete_service: "complete",
 };
 export function can(plan, what) {
-  return atLeast(plan, ENTITLEMENTS[what] || "free");
+  const need = ENTITLEMENTS[what];
+  return need ? atLeast(plan, need) : false;
 }
-// Monthly service allowances inside each package (0 = not included).
+// Operator fulfillment reference only (0 = not included); no endpoint reads or enforces these values.
 export const ALLOWANCE = { memo: { free: 0, pro: 0, bid_desk: 1, complete: 6 }, bid_check: { free: 0, pro: 0, bid_desk: 1, complete: 6 } };
 
 // feed: what arrives in the desk automatically. Only the tender desk has a real public feed today.
@@ -149,9 +154,8 @@ export const PLANS = {
       "Everything in Pro, with up to 1,000 signals kept and up to 80 new notices a day",
       "One Bid / No-Bid Memo a month on the tender you choose",
       "One Bid Check a month: a person reads your bid pack before you submit",
-      "The subcontract dossier for your countries each month: firms from abroad that just won and will need local partners",
-      "A monthly win/loss report for your sector and countries: who won, at what prices, and why other bids fell",
-      "A 45-minute onboarding call in your first week, and priority answers to your emails",
+      "One written sector/country award summary a month, prepared by a person from available award records. Bidfold does not know why a bid was rejected unless the buyer publishes it.",
+      "A 45-minute onboarding call arranged by email in your first week; priority answers are requested by email, not a separate chat channel",
     ],
   },
   complete: {
@@ -159,13 +163,11 @@ export const PLANS = {
     name: "Bidfold Complete",
     price: "$399 a month",
     features: [
-      "Every Bidfold feature, every desk, every region, every source: the all-in-one package",
-      "Six Bid / No-Bid Memos and six Bid Checks a month (one of each a week is enough for most firms)",
+      "Every software feature, every desk and every configured region/source in one package; human work is arranged by email after intake",
+      "Up to six Bid / No-Bid Memos and six Bid Checks a month, requested through intake and delivered by a person; this is an agreed service allowance, not an automated quota",
       "Up to 5,000 signals kept and up to 120 new notices a day, across all three desks",
-      "Your own API keys for every key-gated source, including SAM.gov and any custom portal you have a key for",
-      "We wire one extra tender portal or OCDS feed for you, and keep it running",
-      "Your own rates saved into all 30 calculators and workbooks, so a quote takes minutes",
-      "A quarterly strategy call and a direct WhatsApp line to the person who runs your desk",
+      "Sealed customer keys for SAM.gov and a compatible OCDS/JSON feed you supply. Bidfold does not connect to arbitrary portals that lack a compatible feed",
+      "A quarterly strategy call arranged by email, with support through the channels listed in the guide",
     ],
   },
 };
@@ -189,7 +191,7 @@ export const PRODUCTS = {
     who: "Small consulting firms and suppliers that bid on public and donor-funded work and want award prices, more regions and a daily email.",
     gets: PLANS.pro.features,
     when: "At once: your desk upgrades the moment Whop confirms payment.",
-    promise: "Cancel in Whop at any time; you drop back to the free desk at the end of the month you paid for.",
+    promise: "Cancel in Whop. Cancel-at-period-end keeps access until the paid period ends; a past-due membership scheduled for cancellation ends immediately. Other cancellations and expiry follow Whop’s membership state.",
   },
   bid_desk: {
     id: "bid_desk", env: "BID_DESK", kind: "plan", billing: "renewal", usd: 190, price: "$190 a month", name: "Bidfold Bid Desk",
@@ -203,7 +205,7 @@ export const PRODUCTS = {
   complete: {
     id: "complete", env: "COMPLETE", kind: "plan", billing: "renewal", usd: 399, price: "$399 a month", name: "Bidfold Complete",
     feeling: "Everything Bidfold can do, on every desk, with a person a message away. Nothing held back.",
-    who: "Firms that bid for a living, work several markets at once, and want their own sources, their own rates and weekly human review.",
+    who: "Firms that bid for a living, work several markets at once, and want their own compatible sources and weekly human review.",
     gets: PLANS.complete.features,
     when: "Intake form at once; onboarding call within 5 working days; memos within 3 and Bid Checks within 2 working days of a complete request.",
     promise: "If the first month is not useful to you, say so before the second payment and we refund it, no argument.",

@@ -2,6 +2,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import worker, { createUnit } from "../src/index.js";
 import { COMPARE, STATS_FALLBACK } from "../src/awards.js";
+import { PLANS } from "../src/catalog.js";
 import { firstTouch, linkReply } from "../src/outreach.js";
 import { adminHeaders, ctx, makeEnv, mockFetch, req, wbPayload } from "./helpers.mjs";
 
@@ -71,6 +72,8 @@ test("comparison is dated, sourced and on the landing page", async () => {
   assert.match(cmp, /pgs\.devex\.com\/devex-pro-funding/);
   assert.doesNotMatch(cmp, /nobody else|only one|the best\b/i);
   for (const r of COMPARE) assert.equal(r.length, 4);
+  for (const plan of Object.values(PLANS)) assert.ok(cmp.includes(plan.price), `current ${plan.id} price`);
+  assert.doesNotMatch(cmp, /Pro \$19 a month|Bid Desk \$69 a month|Bid Check \$39|\$29, one a month/);
 });
 
 test("desk Award Radar: free sees own country for 30 days, Pro gets a year, search, price range and subcontract radar", async () => {

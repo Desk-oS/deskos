@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS units (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_units_email ON units(email);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_units_email_desk_unique ON units(email, desk);
 CREATE INDEX IF NOT EXISTS idx_units_desk ON units(desk, suspended);
 
 CREATE TABLE IF NOT EXISTS signals (
@@ -133,6 +134,35 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_ref ON orders(whop_ref);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_orders_email ON orders(email, product);
+-- Signed-webhook identity links let ID-only membership updates find the original customer.
+-- These are purchase/security records, not desk profile data; they survive desk deletion with orders.
+CREATE TABLE IF NOT EXISTS whop_identities (
+  identity_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  email TEXT NOT NULL,
+  product TEXT NOT NULL DEFAULT '',
+  unit_id TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_whop_identities_email ON whop_identities(email, product);
+-- Financial reversal state is separate from membership access. Pending/open events never revoke a desk.
+CREATE TABLE IF NOT EXISTS payment_reversals (
+  reversal_id TEXT PRIMARY KEY,
+  payment_id TEXT NOT NULL DEFAULT '',
+  order_id TEXT NOT NULL DEFAULT '',
+  product TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT '',
+  final INTEGER NOT NULL DEFAULT 0,
+  amount REAL,
+  currency TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payment_reversals_payment ON payment_reversals(payment_id);
+CREATE INDEX IF NOT EXISTS idx_payment_reversals_order ON payment_reversals(order_id, final);
 CREATE TABLE IF NOT EXISTS deliverables (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   order_id TEXT NOT NULL,
@@ -152,7 +182,7 @@ CREATE TABLE IF NOT EXISTS subscribers (
 );
 CREATE INDEX IF NOT EXISTS idx_subscribers_due ON subscribers(status, last_sent);
 
--- tender intelligence (harvest/harvest.py fills these once a day from 14 public sources; the Worker only reads them)
+-- tender intelligence (harvest/harvest.py fills these once a day from its configured public sources; the Worker only reads them)
 -- region is one of AFRICA, MENA, EUROPE, SOUTH_ASIA, EAST_ASIA_PACIFIC, LATAM, NORTH_AMERICA, GLOBAL (multi-country).
 CREATE TABLE IF NOT EXISTS notices (
   cc TEXT NOT NULL DEFAULT '',
@@ -198,8 +228,8 @@ CREATE TABLE IF NOT EXISTS award_bids (
 CREATE INDEX IF NOT EXISTS idx_award_bids_firm ON award_bids(firm_id);
 
 -- Customer-owned tender source keys (BYOK, 2026-12-02). One row per desk per source; the key is sealed with
--- DESKOS_LICENSE_SECRET (AES-GCM) and is never returned to a page. `extra` holds the feed URL and header name
--- for a customer's own OCDS/JSON portal.
+-- DESKOS_LICENSE_SECRET (AES-GCM) and is never returned to a page. `extra` holds the compatible feed URL
+-- or JSON feed configuration for a customer's own OCDS/JSON portal.
 CREATE TABLE IF NOT EXISTS unit_source_keys (
   unit_id TEXT NOT NULL, source TEXT NOT NULL, key_sealed TEXT NOT NULL DEFAULT '', extra TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT '', PRIMARY KEY (unit_id, source)

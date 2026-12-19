@@ -4,8 +4,7 @@
 // If the harvest has not run for 36 hours, the Worker falls back to the World Bank's public API (the original
 // single source), one request per region per day, cached in feed_cache, so a broken harvest never empties a desk.
 import { FEED, REGIONS, REGION_IDS, SOURCE_IDS, atLeast, can, regionOf } from "./catalog.js";
-import { clip, nowIso, today } from "./lib.js";
-import { openSecret, sealSecret } from "./lib.js";
+import { clip, meterAdd, nowIso, openSecret, sealSecret, today } from "./lib.js";
 
 export const STALE_HOURS = 36;
 const NOTICE_COLS = "source, ext_id, title, org, country, cc, region, kind, method, deadline, published, url, contact, value";
@@ -55,8 +54,8 @@ const likeEsc = (k) => `%${k.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 // ---------------------------------------------------------------- customer-owned keys (BYOK, owner 2026-12-02)
 // The operator has no global SAM.gov key, and never will for every portal a customer may already pay for. So a desk
 // can carry its own keys: sealed with the same AES-GCM secret as the AI key, never readable from a page, used only
-// by the cron and by an explicit "fetch now". `sam` is the US federal feed; `ocds` is any Open Contracting or JSON
-// endpoint a customer already has credentials for.
+// by the cron and by an explicit "fetch now". `sam` is the US federal feed; `ocds` supports compatible OCDS release
+// feeds or JSON notice lists, not an arbitrary portal integration or a login/session workflow.
 export const BYOK_SOURCES = {
   sam: {
     id: "sam", label: "SAM.gov (US federal)", needs: "A free SAM.gov API key", plan: "pro",
@@ -65,8 +64,8 @@ export const BYOK_SOURCES = {
   },
   ocds: {
     id: "ocds", label: "Your own portal (OCDS or JSON)", needs: "The feed URL, plus a key if the portal needs one", plan: "complete",
-    signup: "", about: "Point Bidfold at an Open Contracting (OCDS) release feed or a JSON notice endpoint you already have credentials for. Bidfold reads it daily and treats it as your own source.",
-    steps: ["Paste the https URL of the OCDS releases endpoint or JSON notice list.", "If the portal needs a key, paste it too; it travels as the header the portal expects (X-API-Key or Authorization).", "Bidfold reads it every morning, with your key, and only for your desk."],
+    signup: "", about: "Point Bidfold at a compatible Open Contracting (OCDS) release feed or a JSON notice list you already have credentials for. Bidfold reads supported fields daily and treats it as your own source; it does not automate a portal login or support every JSON schema.",
+    steps: ["Paste the bare https URL of an OCDS releases endpoint or compatible JSON notice list (a bare array, or releases, results, or notices).", "If the endpoint needs a key, paste it here. The desk sends it as Authorization: Bearer <key>; other header schemes are not configurable in this UI. Bidfold does not store a portal password or perform interactive login.", "Save, Test, then Fetch now. Normal daily desk delivery also reads a saved compatible feed; review any per-source error before relying on it."],
   },
 };
 export const BYOK_IDS = Object.keys(BYOK_SOURCES);
@@ -138,7 +137,7 @@ export async function ocdsNotices(env, extra, key, opts = {}) {
     };
   }).filter((n) => n.ext_id);
 }
-/** Read every keyed source this desk has a key for, and put the notices on the desk. Returns per-source results. */
+/** Read every saved customer source eligible for this desk's plan. Returns per-source results. */
 export async function deliverByok(env, unit, opts = {}) {
   if (!can(unit.plan, "byok_sources")) return { skipped: "plan" };
   const rows = (await env.DB.prepare("SELECT * FROM unit_source_keys WHERE unit_id = ?").bind(unit.unit_id).all()).results || [];
@@ -150,8 +149,7 @@ export async function deliverByok(env, unit, opts = {}) {
       const key = row.key_sealed ? await openSecret(opts.secret || env.DESKOS_LICENSE_SECRET, row.key_sealed) : "";
       const list = row.source === "sam" ? await samNotices(env, unit, key, opts) : await ocdsNotices(env, row.extra, key, { ...opts, unit });
       out[row.source] = { found: list.length, added: await deliverNotices(env, unit, list, spec.id === "sam" ? 20 : 30, { trusted: [spec.id] }) };
-      await env.DB.prepare("INSERT INTO meter (day, k, n, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(day, k) DO UPDATE SET n = n + excluded.n, updated_at = excluded.updated_at")
-        .bind(today(), `byok:${unit.unit_id}`, 1, nowIso()).run().catch(() => null);
+      await meterAdd(env.DB, `byok:${unit.unit_id}`).catch(() => null);
     } catch (er) {
       out[row.source] = { error: String(er && er.message || er) };
     }

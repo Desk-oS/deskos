@@ -1,7 +1,7 @@
 // Bidfold Worker: public site, buyer desks, owner console, Whop webhook, daily cycle and mail drain.
 // Honest by construction: the only automatic signals are real open tenders from public sources (harvest/harvest.py); AI scoring only runs on
 // the buyer's own key; leads come from public OpenStreetMap listings.
-import { AI_PROVIDERS, ALL_IN_ONE, BRAND, DESKS, FEED, PLANS, PRODUCTS, REGIONS, SELLABLE, SIGNAL_LIMIT, SOURCES, VERSION, can, countryName, regionOf, sourceShort } from "./catalog.js";
+import { AI_PROVIDERS, ALL_IN_ONE, BRAND, DESKS, ENTITLEMENTS, FEED, PLAN_RANK, PLANS, PRODUCTS, REGIONS, SELLABLE, SIGNAL_LIMIT, SOURCES, VERSION, atLeast, can, countryName, regionOf, sourceShort } from "./catalog.js";
 import { makeCalc } from "./calc.js";
 import { calcApp, consoleApp, deskApp, siteApp } from "./client.js";
 import { AiError, scoreSignals, testKey } from "./ai.js";
@@ -21,8 +21,8 @@ import { FREE_PAGES } from "./free.js";
 import { AWARD_COUNTRIES, awardStats, awardsCountry, awardsFor, awardsIndex, comparePage, countrySummary, noticeBids } from "./awards.js";
 import { buildPdf } from "./pdf.js";
 import {
-  checkSubToken, checkoutUrl, confirmSub, createOrder, deliver, leaveSub, orderFromRequest, orderLink, packFile, packList, packType,
-  resolveProduct, saveIntake, sendOrderEmail, subscribe, weeklyDigests,
+  checkSubToken, checkoutUrl, confirmSub, createOrder, deliver, findWhopIdentity, hasFinalReversal, leaveSub, orderFromRequest, orderLink, packFile, packList, packType,
+  rememberWhopIdentities, resolveProduct, saveIntake, savePaymentReversal, sendOrderEmail, subscribe, webhookEmail, webhookMetas, webhookPeriodEnd, webhookPlanId, weeklyDigests,
 } from "./shop.js";
 
 // ---------------------------------------------------------------- limits (quota budget, see docs/QUOTA.md)
@@ -31,6 +31,17 @@ export const CAPS = {
   hunts_manual_day: 3, ai_calls_day: 300, ai_calls_unit_day: 20, digests_day: 40,
   cron_ai_units: 15, signal_adds_unit_day: 50, relinks_unit_day: 3, subscribes_ip_day: 5, intakes_order_day: 10,
 };
+
+const PAID_PLANS = Object.keys(PLANS).filter((id) => id !== "free");
+const AUTO_SCORE_PLANS = Object.keys(PLANS).filter((id) => can(id, "auto_score"));
+const DIGEST_PLANS = Object.keys(PLANS).filter((id) => can(id, "digest"));
+const planMarks = (plans) => plans.map(() => "?").join(",");
+const POST_ONLY_ADMIN_ROUTES = new Set([
+  "cycle", "units/create", "units/link", "units/update", "units/delete", "replies/done",
+  "hunt/replenish", "leads/hunt", "leads/add", "leads/status", "outreach/queue", "outreach/preview",
+  "mail/drain", "mail/resume", "dnc", "orders/deliver", "orders/status", "orders/resend",
+  "rails/save", "content/save", "content/status", "content/delete",
+]);
 
 // Browser scripts are served from function source. If a bundler ever wraps functions in esbuild's
 // __name() helper (wrangler's keep_names), that call would not exist in the browser; this shim keeps it harmless.
@@ -44,7 +55,11 @@ const STATIC_JS = {
 
 // ---------------------------------------------------------------- helpers
 function configured(env) {
-  return Boolean(env.DESKOS_LICENSE_SECRET && String(env.DESKOS_LICENSE_SECRET).length >= 24 && env.DESKOS_ADMIN_TOKEN && String(env.DESKOS_ADMIN_TOKEN).length >= 24);
+  return Boolean(
+    env.DESKOS_LICENSE_SECRET && String(env.DESKOS_LICENSE_SECRET).length >= 24 &&
+    env.DESKOS_ADMIN_TOKEN && String(env.DESKOS_ADMIN_TOKEN).length >= 24 &&
+    env.DESKOS_OWNER_PASSWORD && String(env.DESKOS_OWNER_PASSWORD).length >= 16
+  );
 }
 async function readJson(request) {
   const t = await request.text();
@@ -60,17 +75,48 @@ function newId(prefix) {
 async function deskLink(env, unit) {
   return `${publicUrl(env)}/os/${unit.unit_id}?k=${await deskKey(env.DESKOS_LICENSE_SECRET, unit.unit_id, unit.access_ver)}`;
 }
-function unitView(u, opts = {}) {
+export function unitView(u, opts = {}) {
   return {
     unit_id: u.unit_id, firm_name: u.firm_name, email: u.email, desk: u.desk, country_code: u.country_code, country_name: countryName(u.country_code),
-    region: regionOf(u.country_code), regions: unitRegions(u), sources: opts.sources || [], max_regions: (FEED[u.plan] || FEED.free).regions, per_day: (FEED[u.plan] || FEED.free).per_day, city: u.city, plan: u.plan, licence_expires: u.plan === "pro" ? u.licence_expires : "", assets: u.assets, keywords: u.keywords,
+    region: regionOf(u.country_code), regions: unitRegions(u), sources: opts.sources || [], max_regions: (FEED[u.plan] || FEED.free).regions, per_day: (FEED[u.plan] || FEED.free).per_day, city: u.city, plan: u.plan,
+    licence_expires: u.plan !== "free" ? u.licence_expires : "", assets: u.assets, keywords: u.keywords,
     digest_on: Boolean(u.digest_on), ai_provider: u.ai_provider, ai_configured: Boolean(u.ai_key_sealed), ai_key_hint: opts.hint || (u.ai_key_sealed ? "saved" : ""),
     feed: Boolean(DESKS[u.desk] && DESKS[u.desk].feed), suspended: Boolean(u.suspended), last_seen: u.last_seen, created_at: u.created_at,
-    caps: { regions_all: can(u.plan, "regions_all"), sources_choose: can(u.plan, "sources_choose"), awards_year: can(u.plan, "awards_year"), readiness_pack: can(u.plan, "readiness_pack"), digest: can(u.plan, "digest"), byok_sources: can(u.plan, "byok_sources"), source_onboarding: can(u.plan, "source_onboarding") },
+    paid: u.plan !== "free", plan_rank: PLAN_RANK[u.plan] || 0,
+    caps: Object.fromEntries(Object.keys(ENTITLEMENTS).map((name) => [name, can(u.plan, name)])),
   };
 }
 async function signalsOf(env, unitId, limit = 200) {
   return (await env.DB.prepare("SELECT id, source, title, org, country, kind, deadline, url, contact, notes, score, score_why, next_step, scored_by, status, created_at FROM signals WHERE unit_id = ? ORDER BY (deadline = '') ASC, deadline ASC, id DESC LIMIT ?").bind(unitId, limit).all()).results || [];
+}
+
+function paidPlan(plan) {
+  return plan !== "free" && Boolean(PLANS[plan] && FEED[plan]);
+}
+function isDuplicateDeskError(error) {
+  return /UNIQUE constraint failed: units\.email, units\.desk/i.test(String(error && error.message || error));
+}
+async function readPending(env, email) {
+  const row = await env.DB.prepare("SELECT v FROM settings WHERE k = ?").bind(`pending_pro:${email}`).first();
+  if (!row) return null;
+  try {
+    const value = JSON.parse(row.v);
+    return { plan: String(value.plan || "pro"), expires: String(value.expires || "") };
+  } catch { return null; }
+}
+async function savePending(env, email, plan, expires) {
+  if (!paidPlan(plan) || !Number.isFinite(Date.parse(expires))) throw new Error("Invalid pending plan");
+  const current = await readPending(env, email);
+  if (current && paidPlan(current.plan) && Date.parse(current.expires) > Date.now() && PLAN_RANK[current.plan] > PLAN_RANK[plan]) return;
+  await env.DB.prepare("INSERT INTO settings (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at")
+    .bind(`pending_pro:${email}`, JSON.stringify({ plan, expires }), nowIso()).run();
+}
+async function clearPending(env, email, plan) {
+  const row = await env.DB.prepare("SELECT v FROM settings WHERE k = ?").bind(`pending_pro:${email}`).first();
+  if (!row) return;
+  let current = "pro";
+  try { current = String(JSON.parse(row.v).plan || "pro"); } catch { /* legacy/invalid rows are Pro */ }
+  if (current === plan) await env.DB.prepare("DELETE FROM settings WHERE k = ?").bind(`pending_pro:${email}`).run();
 }
 
 // Creates a desk (owner, sign-up or purchase). Tender desks get today's real notices at once.
@@ -85,17 +131,27 @@ export async function createUnit(env, p) {
   if (firm.length < 2) throw new Error("Enter your firm name.");
   if (!isEmail(email)) throw new Error("Enter a valid email address.");
   const at = nowIso();
-  const unit = { unit_id: newId(desk.split("_")[0]), firm_name: firm, email, desk, country_code: cc, region, city: clip(p.city, 80), plan: "free", licence_key: "", licence_expires: "", access_ver: 1, source: p.source || "owner", created_at: at };
-  await env.DB.prepare("INSERT INTO units (unit_id, firm_name, email, desk, country_code, region, city, plan, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'free', ?, ?, ?)")
-    .bind(unit.unit_id, unit.firm_name, unit.email, unit.desk, unit.country_code, unit.region, unit.city, unit.source, at, at).run();
-  // a Pro purchase that arrived before the desk existed
-  const pending = await env.DB.prepare("SELECT v FROM settings WHERE k = ?").bind(`pending_pro:${email}`).first();
-  if (pending) {
-    try {
-      const pj = JSON.parse(pending.v);
-      if (Date.parse(pj.expires) > Date.now()) await grantPro(env, unit, pj.expires, "pending purchase");
-    } catch { /* ignore */ }
-    await env.DB.prepare("DELETE FROM settings WHERE k = ?").bind(`pending_pro:${email}`).run();
+  const unit = { unit_id: newId(desk.split("_")[0]), firm_name: firm, email, desk, country_code: cc, region, city: clip(p.city, 80), assets: clip(p.assets, 3000), keywords: clip(p.keywords, 500), plan: "free", licence_key: "", licence_expires: "", access_ver: 1, source: p.source || "owner", created_at: at };
+  try {
+    await env.DB.prepare("INSERT INTO units (unit_id, firm_name, email, desk, country_code, region, city, assets, keywords, plan, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'free', ?, ?, ?)")
+      .bind(unit.unit_id, unit.firm_name, unit.email, unit.desk, unit.country_code, unit.region, unit.city, unit.assets, unit.keywords, unit.source, at, at).run();
+  } catch (error) {
+    if (!isDuplicateDeskError(error)) throw error;
+    const duplicate = new Error("A desk with this email already exists for that desk type.");
+    duplicate.code = "DUPLICATE_DESK";
+    throw duplicate;
+  }
+  // A purchase that arrived before the desk existed. Complete remains pending so every
+  // current and future desk for this customer receives the all-in-one package.
+  const pendingRow = await env.DB.prepare("SELECT v FROM settings WHERE k = ?").bind(`pending_pro:${email}`).first();
+  if (pendingRow) {
+    let pending = null;
+    try { pending = JSON.parse(pendingRow.v); } catch { /* invalid rows are removed below */ }
+    const plan = String(pending && pending.plan || "pro");
+    const expires = String(pending && pending.expires || "");
+    const active = paidPlan(plan) && Date.parse(expires) > Date.now();
+    if (active) await grantPlan(env, unit, plan, expires, "pending purchase");
+    if (!(active && plan === "complete")) await env.DB.prepare("DELETE FROM settings WHERE k = ?").bind(`pending_pro:${email}`).run();
   }
   if (DESKS[desk].feed) {
     const fresh = await env.DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(unit.unit_id).first();
@@ -105,11 +161,16 @@ export async function createUnit(env, p) {
   return env.DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(unit.unit_id).first();
 }
 
-async function grantPro(env, unit, expires, why) {
-  const key = await signLicence(env.DESKOS_LICENSE_SECRET, unit.unit_id, "pro", expires);
-  await env.DB.prepare("UPDATE units SET plan = 'pro', licence_key = ?, licence_expires = ?, updated_at = ? WHERE unit_id = ?").bind(key, expires, nowIso(), unit.unit_id).run();
-  await audit(env.DB, "PRO_GRANTED", unit.unit_id, `${why} until ${expires.slice(0, 10)}`);
+async function grantPlan(env, unit, plan, expires, why) {
+  if (!paidPlan(plan)) throw new Error("Unknown paid plan");
+  if (!Number.isFinite(Date.parse(expires))) throw new Error("Invalid licence expiry");
+  const key = await signLicence(env.DESKOS_LICENSE_SECRET, unit.unit_id, plan, expires);
+  await env.DB.prepare("UPDATE units SET plan = ?, licence_key = ?, licence_expires = ?, updated_at = ? WHERE unit_id = ?").bind(plan, key, expires, nowIso(), unit.unit_id).run();
+  await audit(env.DB, plan === "pro" ? "PRO_GRANTED" : "PLAN_GRANTED", unit.unit_id, `${why}: ${plan} until ${expires.slice(0, 10)}`);
   return key;
+}
+async function grantPro(env, unit, expires, why) {
+  return grantPlan(env, unit, "pro", expires, why);
 }
 
 // ---------------------------------------------------------------- owner auth
@@ -139,60 +200,264 @@ async function deskUnit(env, request, unitId) {
 
 // ---------------------------------------------------------------- Whop
 async function verifyWhop(request, raw, env) {
-  const secret = String(env.WHOP_WEBHOOK_SECRET || "");
-  const id = request.headers.get("webhook-id"), ts = request.headers.get("webhook-timestamp"), sig = request.headers.get("webhook-signature") || "";
-  if (!secret || !id || !ts || !sig) return false;
-  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
-  const keyBytes = secret.startsWith("whsec_") ? Uint8Array.from(atob(secret.slice(6)), (c) => c.charCodeAt(0)) : new TextEncoder().encode(secret);
-  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${id}.${ts}.${raw}`)));
-  const expected = btoa(String.fromCharCode(...mac));
-  for (const part of sig.split(" ")) { const v = part.split(",")[1]; if (v && (await safeEqual(v, expected))) return true; }
+  try {
+    const secret = String(env.WHOP_WEBHOOK_SECRET || "");
+    const id = request.headers.get("webhook-id"), ts = request.headers.get("webhook-timestamp"), sig = request.headers.get("webhook-signature") || "";
+    if (!secret || !id || id.length > 200 || !ts || !sig || !Number.isFinite(Number(ts))) return false;
+    if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
+    // Current Whop ws_ secrets are UTF-8 exactly as supplied; standard whsec_ secrets are base64.
+    const keyBytes = secret.startsWith("whsec_") ? Uint8Array.from(atob(secret.slice(6)), (c) => c.charCodeAt(0)) : new TextEncoder().encode(secret);
+    const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${id}.${ts}.${raw}`)));
+    const expected = btoa(String.fromCharCode(...mac));
+    for (const part of sig.split(" ")) { const v = part.split(",")[1]; if (v && (await safeEqual(v, expected))) return true; }
+  } catch { return false; }
   return false;
+}
+
+const WEBHOOK_CLAIM_PREFIX = "webhook_claim:";
+const WEBHOOK_CLAIM_STALE_MS = 15 * 60 * 1000;
+async function releaseClaim(env, claim) {
+  if (claim && claim.key) await env.DB.prepare("DELETE FROM settings WHERE k = ? AND v = ?").bind(claim.key, claim.value).run();
+}
+async function claimWebhook(env, hookId) {
+  const key = WEBHOOK_CLAIM_PREFIX + hookId;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const value = JSON.stringify({ token: newId("claim"), at: Date.now() });
+    const inserted = await env.DB.prepare("INSERT OR IGNORE INTO settings (k, v, updated_at) VALUES (?, ?, ?)").bind(key, value, nowIso()).run();
+    if (Number(inserted.meta && inserted.meta.changes)) return { key, value };
+    if (await env.DB.prepare("SELECT 1 AS x FROM webhooks WHERE webhook_id = ?").bind(hookId).first()) return { replay: true };
+    const row = await env.DB.prepare("SELECT v, updated_at FROM settings WHERE k = ?").bind(key).first();
+    const stale = row && Date.parse(row.updated_at || 0) < Date.now() - WEBHOOK_CLAIM_STALE_MS;
+    if (stale && attempt === 0) {
+      const removed = await env.DB.prepare("DELETE FROM settings WHERE k = ? AND v = ?").bind(key, row.v).run();
+      if (Number(removed.meta && removed.meta.changes)) continue;
+    }
+    return { busy: true };
+  }
+  return { busy: true };
+}
+
+const WEBHOOK_PAYMENT_PREFIX = "webhook_payment:";
+async function claimPayment(env, paymentId, details) {
+  const key = WEBHOOK_PAYMENT_PREFIX + paymentId;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const value = JSON.stringify({ status: "processing", token: newId("payment"), at: Date.now(), ...details });
+    const inserted = await env.DB.prepare("INSERT OR IGNORE INTO settings (k, v, updated_at) VALUES (?, ?, ?)").bind(key, value, nowIso()).run();
+    if (Number(inserted.meta && inserted.meta.changes)) return { claimed: { key, value } };
+    const row = await env.DB.prepare("SELECT v, updated_at FROM settings WHERE k = ?").bind(key).first();
+    if (!row) continue;
+    let state = {};
+    try { state = JSON.parse(row.v); } catch { /* treated as an old, incomplete claim */ }
+    if (state.status === "done") return { done: true };
+    const stale = Date.parse(row.updated_at || 0) < Date.now() - WEBHOOK_CLAIM_STALE_MS;
+    if (stale && attempt === 0) {
+      const removed = await env.DB.prepare("DELETE FROM settings WHERE k = ? AND v = ?").bind(key, row.v).run();
+      if (Number(removed.meta && removed.meta.changes)) continue;
+    }
+    return { busy: true };
+  }
+  return { busy: true };
 }
 
 export async function handleWhop(env, ctx, request, raw) {
   if (!env.WHOP_WEBHOOK_SECRET) return json({ ok: false, error: "webhook not configured" }, 503);
+  if (raw.length > 64 * 1024) return json({ ok: false, error: "webhook too large" }, 413);
   if (!(await verifyWhop(request, raw, env))) return json({ ok: false, error: "bad signature" }, 401);
   let body;
   try { body = JSON.parse(raw); } catch { return json({ ok: false, error: "bad json" }, 400); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, error: "bad json" }, 400);
   const hookId = request.headers.get("webhook-id");
   if (await env.DB.prepare("SELECT 1 AS x FROM webhooks WHERE webhook_id = ?").bind(hookId).first()) return json({ ok: true, replay: true });
+  const claim = await claimWebhook(env, hookId);
+  if (claim.replay) return json({ ok: true, replay: true });
+  if (claim.busy) return json({ ok: false, error: "webhook is already being processed; retry" }, 409, { "Retry-After": "30" });
+  // The previous worker may have committed between the first read and our claim.
+  if (await env.DB.prepare("SELECT 1 AS x FROM webhooks WHERE webhook_id = ?").bind(hookId).first()) {
+    await releaseClaim(env, claim);
+    return json({ ok: true, replay: true });
+  }
+  try {
+    return await processWhop(env, ctx, request, raw, body, hookId, claim);
+  } catch (error) {
+    await Promise.allSettled([releaseClaim(env, claim.payment), releaseClaim(env, claim)]);
+    console.error("bidfold webhook failed; claims released for retry", error && error.stack);
+    return json({ ok: false, error: "webhook processing failed; retry" }, 500);
+  }
+}
+
+const MEMBERSHIP_STATE_PREFIX = "whop_membership_state:";
+async function staleMembershipUpdate(env, d, event) {
+  if (!/^membership[._](?:updated|cancel_at_period_end_changed|went_valid|went_invalid|activated|deactivated|cancelled|canceled)$/.test(event)) return false;
+  const id = String(d.id || d.membership_id || "").trim();
+  const source = Date.parse(d.updated_at || "");
+  if (!id || id.length > 200 || !Number.isFinite(source)) return false;
+  const at = new Date(source).toISOString();
+  // updated_at is the source timestamp for this prefix. The conditional upsert accepts retries of
+  // the same event but rejects an older delivery after a newer state has already been recorded.
+  const result = await env.DB.prepare(`INSERT INTO settings (k, v, updated_at) VALUES (?, ?, ?)
+    ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at
+    WHERE settings.updated_at <= excluded.updated_at`)
+    .bind(MEMBERSHIP_STATE_PREFIX + id, JSON.stringify({ status: String(d.status || "").toLowerCase(), source_updated_at: at }), at).run();
+  return Number(result.meta && result.meta.changes) === 0;
+}
+
+function accessExpiry(d, event, currentExpiry = 0) {
+  const periodEnd = webhookPeriodEnd(d);
+  if (periodEnd && Date.parse(periodEnd) > Date.now()) return periodEnd;
+  const now = Date.now();
+  // A membership update without a period end must not shorten an existing paid period. A successful
+  // renewal payment without one extends the current paid-through date rather than restarting at now.
+  if (event === "membership.updated" && currentExpiry > now) return new Date(currentExpiry).toISOString();
+  const base = event === "payment.succeeded" ? Math.max(now, Number.isFinite(currentExpiry) ? currentExpiry : 0) : now;
+  return new Date(base + 35 * 864e5).toISOString();
+}
+
+async function processWhop(env, ctx, request, raw, body, hookId, claim) {
   const event = String(body.type || body.action || body.event || "").toLowerCase();
-  const d = body.data || {};
-  const email = String((d.user && d.user.email) || d.email || (d.member && d.member.email) || d.customer_email || "").trim().toLowerCase();
-  const planId = String(d.plan_id || (d.plan && d.plan.id) || (d.membership && d.membership.plan_id) || "");
-  const meta = d.metadata || (d.membership && d.membership.metadata) || {};
-  const activate = /payment[._]succeeded|membership[._](went_valid|activated)/.test(event);
-  const deactivate = /membership[._](went_invalid|deactivated|cancel)|refund|dispute|chargeback/.test(event);
-  const record = (unitId, note) => env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO webhooks (webhook_id, unit_id, event, processed_at) VALUES (?, ?, ?, ?)").bind(hookId, unitId || "", event.slice(0, 60), nowIso()),
-    env.DB.prepare("INSERT INTO audit (at, event, unit_id, detail) VALUES (?, 'WHOP', ?, ?)").bind(nowIso(), unitId || "", clip(`${event} ${email} plan=${planId} ${note}`, 300)),
-  ]);
-  if (!activate && !deactivate) { await record("", "ignored event"); return json({ ok: true, ignored: event || "unknown event" }); }
-  // Refunds and disputes carry their own id (rfnd_/dspt_) and may carry no plan: find a one-time order by its payment.
-  if (/refund|dispute|chargeback/.test(event)) {
-    const payRef = String((d.payment && d.payment.id) || d.payment_id || "");
-    const byPay = payRef ? await env.DB.prepare("SELECT * FROM orders WHERE whop_ref = ?").bind(payRef).first() : null;
-    if (byPay && PRODUCTS[byPay.product] && PRODUCTS[byPay.product].billing === "one_time") {
-      await env.DB.prepare("UPDATE orders SET status = 'refunded', updated_at = ? WHERE order_id = ?").bind(nowIso(), byPay.order_id).run();
-      await record(byPay.unit_id, `${byPay.product} refunded (order closed)`);
-      return json({ ok: true, refunded: true });
+  const d = body.data && typeof body.data === "object" ? body.data : {};
+  let email = webhookEmail(d);
+  const planId = webhookPlanId(d);
+  const meta = Object.assign({}, ...webhookMetas(d).reverse()); // first metadata source wins, as in resolveProduct
+  const membershipStatus = String(d.status || "").toLowerCase();
+  const membershipEvent = /^membership[._](?:updated|cancel_at_period_end_changed|went_valid|went_invalid|activated|deactivated|cancelled|canceled)$/.test(event);
+  const membershipUpdate = event === "membership.updated" || event === "membership.cancel_at_period_end_changed";
+  const hasMembershipTimestamp = membershipEvent && Number.isFinite(Date.parse(d.updated_at || ""));
+  const eventPeriodEnd = webhookPeriodEnd(d);
+  const hasFuturePeriodEnd = Boolean(membershipEvent && eventPeriodEnd && Date.parse(eventPeriodEnd) > Date.now());
+  const cancelAtPeriodEnd = d.cancel_at_period_end === true || String(d.cancel_at_period_end || "").toLowerCase() === "true";
+  const nestedMembershipStatus = String((d.membership && d.membership.status) || (d.payment && d.payment.membership && d.payment.membership.status) || "").toLowerCase();
+  const financialEvent = /^(?:refund[._](?:created|updated)|dispute[._](?:created|updated)|chargeback[._](?:created|updated)|payment[._]refunded)$/.test(event);
+  const financialStatus = String(d.substatus || d.status || "").toLowerCase();
+  const financialFinal = financialEvent && (event === "payment.refunded"
+    ? !["pending", "requires_action", "failed", "canceled", "cancelled", "open"].includes(financialStatus)
+    : /^refund[._]/.test(event) ? financialStatus === "succeeded" : ["lost", "prevented"].includes(financialStatus));
+  const membershipGrants = ["active", "trialing", "completed"].includes(membershipStatus);
+  const membershipEnds = ["canceled", "cancelled", "expired"].includes(membershipStatus);
+  // Whop documents past_due as a grace state. Setting cancel_at_period_end on a past-due
+  // membership is the exception: Whop ends that access immediately. Active/trialing memberships
+  // with the flag keep access until the authoritative current_period_end.
+  const pastDueEnds = membershipUpdate && membershipStatus === "past_due" && cancelAtPeriodEnd;
+  const activate = /^(?:payment[._]succeeded|membership[._](?:went_valid|activated))$/.test(event)
+    || (membershipUpdate && membershipGrants && !pastDueEnds);
+  // Financial events are accounting evidence, not proof that access ended. Membership state is
+  // authoritative; a nested canceled/expired state in a final reversal is also explicit evidence.
+  const deactivate = /^(?:membership[._](?:went_invalid|deactivated|cancelled|canceled))$/.test(event)
+    || (membershipUpdate && (membershipEnds || pastDueEnds))
+    || (financialFinal && ["canceled", "cancelled", "expired"].includes(nestedMembershipStatus));
+  const record = (unitId, note) => {
+    const at = nowIso();
+    const ops = [
+      env.DB.prepare("INSERT OR IGNORE INTO webhooks (webhook_id, unit_id, event, processed_at) VALUES (?, ?, ?, ?)").bind(hookId, unitId || "", event.slice(0, 60), at),
+      env.DB.prepare("INSERT INTO audit (at, event, unit_id, detail) VALUES (?, 'WHOP', ?, ?)").bind(at, unitId || "", clip(`${event} ${email} plan=${planId} ${note}`, 300)),
+      env.DB.prepare("DELETE FROM settings WHERE k = ? AND v = ?").bind(claim.key, claim.value),
+    ];
+    if (claim.payment) {
+      let done = claim.payment.value;
+      try { done = JSON.stringify({ ...JSON.parse(claim.payment.value), status: "done", processed_at: at }); } catch { /* retain the original value */ }
+      ops.push(env.DB.prepare("UPDATE settings SET v = ?, updated_at = ? WHERE k = ? AND v = ?").bind(done, at, claim.payment.key, claim.payment.value));
+    }
+    return env.DB.batch(ops);
+  };
+  if (!activate && !deactivate && !financialEvent && !membershipUpdate) { await record("", "ignored event"); return json({ ok: true, ignored: event || "unknown event" }); }
+  // Refunds/disputes carry their own ID and may omit plan and customer fields. Match both the
+  // original one-time reference and the prefixed subscription reference before resolving a product.
+  const payRef = String((d.payment && d.payment.id) || d.payment_id || (event === "payment.refunded" ? d.id : "") || "");
+  const refundOrder = financialEvent && payRef ? await env.DB.prepare("SELECT * FROM orders WHERE whop_ref = ? OR substr(whop_ref, instr(whop_ref, ':') + 1) = ? ORDER BY created_at DESC LIMIT 1").bind(payRef, payRef).first() : null;
+  const payloadEmail = email;
+  if (!email && refundOrder) email = String(refundOrder.email || "").trim().toLowerCase();
+  // An order matched by payment ID is strong evidence, but it must not let a payload for another
+  // customer close that order. This also protects orders created before identity learning existed.
+  if (refundOrder && payloadEmail && refundOrder.email && payloadEmail !== String(refundOrder.email).trim().toLowerCase()) {
+    await savePaymentReversal(env, d, event, { reversalId: d.id || hookId, paymentId: payRef, product: refundOrder.product, email: payloadEmail, final: financialFinal });
+    await record(refundOrder.unit_id, "ignored: reversal customer and order email do not match");
+    return json({ ok: true, ignored: "customer mismatch" });
+  }
+  const product = (refundOrder && refundOrder.product) || resolveProduct(env, d, !financialEvent);
+  const identity = product ? await findWhopIdentity(env, d, event, product) : null;
+  if (identity && email && identity.email && identity.email !== email) {
+    await record(identity.unit_id, "ignored: webhook identity and customer email do not match");
+    return json({ ok: true, ignored: "customer mismatch" });
+  }
+  if (!email && identity) email = String(identity.email || "").trim().toLowerCase();
+  if (!product) {
+    if (financialEvent) await savePaymentReversal(env, d, event, { reversalId: d.id || hookId, paymentId: payRef, orderId: refundOrder && refundOrder.order_id, email, final: financialFinal });
+    await record("", "not a Bidfold plan or matched payment");
+    return json({ ok: true, ignored: "plan" });
+  }
+  let unit = null;
+  const linkedUnitId = meta.unit_id || (identity && identity.unit_id) || "";
+  if (linkedUnitId) unit = await env.DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(String(linkedUnitId)).first();
+  if (!email && unit) email = unit.email;
+  if (unit && email && unit.email !== email) {
+    await record(unit.unit_id, "ignored: linked desk and customer email do not match");
+    return json({ ok: true, ignored: "customer mismatch" });
+  }
+  if (await staleMembershipUpdate(env, d, event)) {
+    await record(unit && unit.unit_id, "ignored: stale membership.updated");
+    return json({ ok: true, ignored: "stale membership.updated" });
+  }
+  if (!activate && !deactivate && !financialEvent) {
+    await record(unit && unit.unit_id, `ignored: membership.updated status=${membershipStatus || "unknown"}`);
+    return json({ ok: true, ignored: event, status: membershipStatus });
+  }
+  let purchaseUnits = [];
+  if (email && product === "complete") {
+    // Complete covers every desk for the verified customer, even when metadata names one desk.
+    purchaseUnits = (await env.DB.prepare("SELECT * FROM units WHERE email = ? ORDER BY created_at").bind(email).all()).results || [];
+    if (!unit) unit = purchaseUnits[0] || null;
+  } else {
+    if (!unit && email) unit = await env.DB.prepare("SELECT * FROM units WHERE email = ? ORDER BY created_at DESC LIMIT 1").bind(email).first();
+    purchaseUnits = unit ? [unit] : [];
+  }
+  await rememberWhopIdentities(env, d, event, { email, product, unitId: unit ? unit.unit_id : "" });
+  let reversalOrder = refundOrder && refundOrder.product === product ? refundOrder : null;
+  if (financialEvent && !reversalOrder && email && (product === "bid_desk" || product === "complete")) {
+    reversalOrder = await env.DB.prepare("SELECT * FROM orders WHERE product = ? AND email = ? AND status != 'cancelled' ORDER BY created_at DESC LIMIT 1").bind(product, email).first();
+  }
+  if (financialEvent) {
+    await savePaymentReversal(env, d, event, { reversalId: d.id || hookId, paymentId: payRef, orderId: reversalOrder && reversalOrder.order_id, product, email, final: financialFinal });
+    // Pending/failed refunds and open/won disputes are recorded but cannot close an order or desk.
+    // A final reversal of a recurring plan likewise leaves access alone unless membership says it ended.
+    if (!financialFinal || (PRODUCTS[product].billing !== "one_time" && !deactivate)) {
+      const note = `${product} reversal ${String(d.id || hookId).slice(0, 80)} status=${financialStatus || "unknown"} final=${financialFinal ? 1 : 0}; access unchanged`;
+      await record((reversalOrder && reversalOrder.unit_id) || (unit && unit.unit_id), note);
+      return json({ ok: true, product, reversal: true, final: financialFinal, status: financialStatus, access_unchanged: true, order_id: reversalOrder && reversalOrder.order_id });
     }
   }
-  const product = resolveProduct(env, d);
-  if (!product) { await record("", "not a Bidfold plan"); return json({ ok: true, ignored: "plan" }); }
-  let unit = null;
-  if (meta.unit_id) unit = await env.DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(String(meta.unit_id)).first();
-  if (!unit && email) unit = await env.DB.prepare("SELECT * FROM units WHERE email = ? ORDER BY created_at DESC LIMIT 1").bind(email).first();
+
+  // A payment can arrive under several webhook IDs. Claim the payment itself before any grant,
+  // order or email; the marker remains done after success and is released if processing fails.
+  const paymentId = /^payment[._]succeeded$/.test(event) && (email || unit) ? String(d.id || "").trim() : "";
+  if (paymentId) {
+    if (paymentId.length > 200) {
+      await record(unit && unit.unit_id, "ignored: payment id too long");
+      return json({ ok: false, error: "invalid payment id" }, 400);
+    }
+    const paymentClaim = await claimPayment(env, paymentId, { product, unit_id: unit ? unit.unit_id : "" });
+    if (paymentClaim.busy) {
+      await releaseClaim(env, claim);
+      return json({ ok: false, error: "payment is already being processed; retry" }, 409, { "Retry-After": "30" });
+    }
+    if (paymentClaim.done) {
+      await record(unit && unit.unit_id, `duplicate payment ${paymentId}`);
+      return json({ ok: true, replay: true, payment: true, created: false });
+    }
+    claim.payment = paymentClaim.claimed;
+  }
 
   // ---- one-time services and the pack: an order per payment
   if (PRODUCTS[product].billing === "one_time") {
-    const ref = String(d.id || (d.payment && d.payment.id) || "");
-    if (deactivate) {
-      const r = ref ? await env.DB.prepare("UPDATE orders SET status = 'refunded', updated_at = ? WHERE whop_ref = ?").bind(nowIso(), ref).run() : { meta: { changes: 0 } };
-      await record(unit && unit.unit_id, `${product} refunded (${Number(r.meta.changes) ? "order closed" : "no matching order"})`);
-      return json({ ok: true, refunded: Number(r.meta.changes) > 0 });
+    const ref = String((d.payment && d.payment.id) || d.payment_id || (/^payment[._]/.test(event) ? d.id : "") || d.id || "");
+    if (deactivate || financialFinal) {
+      let target = reversalOrder;
+      if (!target && ref) target = await env.DB.prepare("SELECT * FROM orders WHERE whop_ref = ? OR substr(whop_ref, instr(whop_ref, ':') + 1) = ? ORDER BY created_at DESC LIMIT 1").bind(ref, ref).first();
+      if (!target && deactivate && email) target = await env.DB.prepare("SELECT * FROM orders WHERE product = ? AND email = ? AND status != 'cancelled' ORDER BY created_at DESC LIMIT 1").bind(product, email).first();
+      const status = financialFinal ? "refunded" : "cancelled";
+      const r = target ? await env.DB.prepare("UPDATE orders SET status = ?, updated_at = ? WHERE order_id = ?").bind(status, nowIso(), target.order_id).run() : { meta: { changes: 0 } };
+      const changed = Number(r.meta.changes) > 0;
+      await record((target && target.unit_id) || (unit && unit.unit_id), `${product} ${status} (${changed ? "order closed" : "no matching order"})`);
+      return json({ ok: true, product, refunded: financialFinal && changed, cancelled: !financialFinal && changed });
     }
     if (!/payment/.test(event)) { await record("", `${product}: membership event, the payment event carries the order`); return json({ ok: true, ignored: "membership event for a one-time product" }); }
     if (!email) { await record("", `${product}: no email`); return json({ ok: true, ignored: "no email" }); }
@@ -202,43 +467,74 @@ export async function handleWhop(env, ctx, request, raw) {
     return json({ ok: true, product, order_id: order.order_id, created });
   }
 
-  // ---- Bid Desk: a running service order that also carries Pro
-  if (product === "bid_desk") {
-    const open = email ? await env.DB.prepare("SELECT * FROM orders WHERE product = 'bid_desk' AND email = ? AND status NOT IN ('cancelled', 'refunded') ORDER BY created_at DESC LIMIT 1").bind(email).first() : null;
+  // ---- Bid Desk and Complete: the purchased tier plus one running service order.
+  if (product === "bid_desk" || product === "complete") {
+    const open = email ? await env.DB.prepare("SELECT * FROM orders WHERE product = ? AND email = ? AND status NOT IN ('cancelled', 'refunded') ORDER BY created_at DESC LIMIT 1").bind(product, email).first() : null;
     if (deactivate) {
-      if (open) await env.DB.prepare("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE order_id = ?").bind(nowIso(), open.order_id).run();
-      if (unit) await env.DB.prepare("UPDATE units SET plan = 'free', licence_key = '', licence_expires = '', updated_at = ? WHERE unit_id = ?").bind(nowIso(), unit.unit_id).run();
-      else if (email) await env.DB.prepare("DELETE FROM settings WHERE k = ?").bind(`pending_pro:${email}`).run();
-      await record(unit && unit.unit_id, "bid desk ended: order cancelled, desk back to free");
-      return json({ ok: true, cancelled: Boolean(open) });
+      let targetOrder = (refundOrder && refundOrder.product === product ? refundOrder : null) || reversalOrder || open;
+      if (!targetOrder && email) targetOrder = await env.DB.prepare("SELECT * FROM orders WHERE product = ? AND email = ? AND status != 'cancelled' ORDER BY created_at DESC LIMIT 1").bind(product, email).first();
+      const refunded = Boolean(targetOrder && (targetOrder.status === "refunded" || financialFinal || await hasFinalReversal(env, targetOrder.order_id)));
+      const status = refunded ? "refunded" : "cancelled";
+      if (targetOrder) await env.DB.prepare("UPDATE orders SET status = ?, updated_at = ? WHERE order_id = ?").bind(status, nowIso(), targetOrder.order_id).run();
+      let downgraded = 0;
+      for (const target of purchaseUnits) {
+        if (target.plan !== product) continue;
+        const r = await env.DB.prepare("UPDATE units SET plan = 'free', licence_key = '', licence_expires = '', updated_at = ? WHERE unit_id = ? AND plan = ?").bind(nowIso(), target.unit_id, product).run();
+        downgraded += Number(r.meta.changes || 0);
+      }
+      if (email) await clearPending(env, email, product);
+      await record((targetOrder && targetOrder.unit_id) || (unit && unit.unit_id), `${product} ended: order ${status}, matching desks returned to free`);
+      return json({ ok: true, cancelled: Boolean(targetOrder) && !refunded, refunded: Boolean(targetOrder) && refunded, downgraded });
     }
-    if (!email) { await record("", "bid desk: no email"); return json({ ok: true, ignored: "no email" }); }
-    const expires = new Date(Date.now() + 35 * 864e5).toISOString();
-    if (unit) { if (!(unit.plan === "pro" && Date.parse(unit.licence_expires || 0) > Date.now() + 30 * 864e5)) await grantPro(env, unit, expires, `whop bid desk ${event}`); }
-    else await env.DB.prepare("INSERT INTO settings (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at").bind(`pending_pro:${email}`, JSON.stringify({ expires }), nowIso()).run();
+    if (!email) { await record(unit && unit.unit_id, `${product}: no email`); return json({ ok: true, ignored: "no email" }); }
+    if (unit && PLAN_RANK[unit.plan] > PLAN_RANK[product]) {
+      await record(unit.unit_id, `${product} ignored: ${unit.plan} already includes it`);
+      return json({ ok: true, product, plan: unit.plan, already: true });
+    }
+    const currentPaidThrough = purchaseUnits.reduce((max, target) => Math.max(max, Date.parse(target.licence_expires || "") || 0), 0);
+    const expires = accessExpiry(d, event, currentPaidThrough);
+    let granted = 0;
+    for (const target of purchaseUnits) {
+      if (PLAN_RANK[target.plan] > PLAN_RANK[product]) continue;
+      const currentExpiry = Date.parse(target.licence_expires || 0);
+      if (target.plan === product) {
+        if (currentExpiry === Date.parse(expires)) continue;
+        if (!hasMembershipTimestamp && !hasFuturePeriodEnd) {
+          if (event === "payment.succeeded" ? currentExpiry >= Date.parse(expires) : (currentExpiry > Date.now() + 30 * 864e5 || currentExpiry >= Date.parse(expires))) continue;
+        }
+      }
+      await grantPlan(env, target, product, expires, `whop ${product} ${event}`);
+      granted++;
+    }
+    if (!purchaseUnits.length) await savePending(env, email, product, expires);
     if (open) {
       await env.DB.prepare("UPDATE orders SET paid_until = ?, updated_at = ? WHERE order_id = ?").bind(expires, nowIso(), open.order_id).run();
-      await record(unit && unit.unit_id, `bid desk renewed ${open.order_id}`);
-      return json({ ok: true, product, order_id: open.order_id, created: false });
+      await record(unit && unit.unit_id, `${product} renewed ${open.order_id}`);
+      return json({ ok: true, product, order_id: open.order_id, created: false, plan: product, granted });
     }
-    const { order } = await createOrder(env, { product, email, unit_id: unit ? unit.unit_id : "", whop_ref: `bid:${email}:${hookId}`, paid_until: expires });
-    await sendOrderEmail(env, ctx, order, unit ? { deskLink: await deskLink(env, unit) } : { noDesk: true });
-    await record(unit && unit.unit_id, `bid desk started ${order.order_id}`);
-    return json({ ok: true, product, order_id: order.order_id, created: true });
+    const paymentRef = String(d.id || (d.payment && d.payment.id) || "");
+    const { order, created } = await createOrder(env, { product, email, unit_id: unit ? unit.unit_id : "", whop_ref: paymentRef ? `${product}:${paymentRef}` : `${product}:${email}:${hookId}`, paid_until: expires });
+    if (created) await sendOrderEmail(env, ctx, order, unit ? { deskLink: await deskLink(env, unit) } : { noDesk: true });
+    await record(unit && unit.unit_id, `${product} started ${order.order_id}${created ? "" : " (already recorded)"}`);
+    return json({ ok: true, product, order_id: order.order_id, created, plan: product, granted });
   }
 
-  // ---- Pro (the original behaviour)
+  // ---- Pro: never let a lower-tier event downgrade Bid Desk or Complete.
   if (deactivate) {
-    if (unit) await env.DB.prepare("UPDATE units SET plan = 'free', licence_key = '', licence_expires = '', updated_at = ? WHERE unit_id = ?").bind(nowIso(), unit.unit_id).run();
-    else if (email) await env.DB.prepare("DELETE FROM settings WHERE k = ?").bind(`pending_pro:${email}`).run();
-    await record(unit && unit.unit_id, "downgraded to free");
-    return json({ ok: true, downgraded: Boolean(unit) });
+    let downgraded = false;
+    if (unit && unit.plan === "pro") {
+      await env.DB.prepare("UPDATE units SET plan = 'free', licence_key = '', licence_expires = '', updated_at = ? WHERE unit_id = ? AND plan = 'pro'").bind(nowIso(), unit.unit_id).run();
+      downgraded = true;
+    }
+    if (email) await clearPending(env, email, "pro");
+    await record(unit && unit.unit_id, downgraded ? "Pro ended: desk returned to free" : "Pro event ignored: no matching Pro desk");
+    return json({ ok: true, downgraded });
   }
-  const expires = new Date(Date.now() + 35 * 864e5).toISOString();
+  const currentExpiry = unit ? Date.parse(unit.licence_expires || 0) : 0;
+  const expires = accessExpiry(d, event, currentExpiry);
   if (!unit) {
     if (!email) { await record("", "no email: nothing to upgrade"); return json({ ok: true, ignored: "no email" }); }
-    await env.DB.prepare("INSERT INTO settings (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at")
-      .bind(`pending_pro:${email}`, JSON.stringify({ expires }), nowIso()).run();
+    await savePending(env, email, "pro", expires);
     await record("", "pending: no desk yet");
     if (mail.mailArmed(env)) {
       await mail.sendNow(env, ctx, { to: email, kind: "licence", ref: "pending", subject: "Thank you for buying Bidfold Pro: one step left", body: [
@@ -248,8 +544,12 @@ export async function handleWhop(env, ctx, request, raw) {
     }
     return json({ ok: true, pending: true });
   }
-  if (unit.plan === "pro" && Date.parse(unit.licence_expires || 0) > Date.now() + 30 * 864e5) {
-    await record(unit.unit_id, "already pro (duplicate event for the same payment)");
+  if (PLAN_RANK[unit.plan] > PLAN_RANK.pro) {
+    await record(unit.unit_id, `Pro ignored: ${unit.plan} is already higher`);
+    return json({ ok: true, unit_id: unit.unit_id, plan: unit.plan, already: true });
+  }
+  if (unit.plan === "pro" && (currentExpiry === Date.parse(expires) || (!hasMembershipTimestamp && !hasFuturePeriodEnd && (event === "payment.succeeded" ? currentExpiry >= Date.parse(expires) : (currentExpiry > Date.now() + 30 * 864e5 || currentExpiry >= Date.parse(expires)))))) {
+    await record(unit.unit_id, "already pro (duplicate event or unchanged period)");
     return json({ ok: true, unit_id: unit.unit_id, plan: "pro", already: true });
   }
   const key = await grantPro(env, unit, expires, `whop ${event}`);
@@ -276,9 +576,9 @@ export async function dailyCycle(env, opts = {}) {
       await env.DB.prepare("DELETE FROM signals WHERE id IN (SELECT id FROM signals WHERE unit_id = ? AND source != 'manual' ORDER BY id ASC LIMIT ?)").bind(o.unit_id, Number(o.n) - lim).run();
     }
   }
-  // 3. Pro: automatic scoring with the buyer's own key
-  const proUnits = (await env.DB.prepare("SELECT u.* FROM units u WHERE u.plan = 'pro' AND u.suspended = 0 AND u.ai_key_sealed != '' AND EXISTS (SELECT 1 FROM signals s WHERE s.unit_id = u.unit_id AND s.score IS NULL) LIMIT ?").bind(CAPS.cron_ai_units).all()).results || [];
-  for (const u of proUnits) {
+  // 3. Paid tiers with automatic scoring: use the buyer's own key.
+  const autoUnits = (await env.DB.prepare(`SELECT u.* FROM units u WHERE u.plan IN (${planMarks(AUTO_SCORE_PLANS)}) AND u.suspended = 0 AND u.ai_key_sealed != '' AND EXISTS (SELECT 1 FROM signals s WHERE s.unit_id = u.unit_id AND s.score IS NULL) LIMIT ?`).bind(...AUTO_SCORE_PLANS, CAPS.cron_ai_units).all()).results || [];
+  for (const u of autoUnits) {
     if (!(await meterTake(env.DB, "ai_calls", CAPS.ai_calls_day))) break;
     try {
       const key = await openSecret(env.DESKOS_LICENSE_SECRET, u.ai_key_sealed);
@@ -287,10 +587,10 @@ export async function dailyCycle(env, opts = {}) {
       out.scored += r.scored;
     } catch (er) { await audit(env.DB, "AUTO_SCORE_FAILED", u.unit_id, er.message); }
   }
-  // 4. Pro: daily digest of today's new notices
+  // 4. Paid tiers with digests: today's new notices.
   if (mail.mailArmed(env)) {
     const since = `${today()}T00:00:00`;
-    const dig = (await env.DB.prepare("SELECT u.*, COUNT(s.id) AS n FROM units u JOIN signals s ON s.unit_id = u.unit_id WHERE u.plan = 'pro' AND u.digest_on = 1 AND u.suspended = 0 AND s.source != 'manual' AND s.created_at >= ? GROUP BY u.unit_id LIMIT ?").bind(since, CAPS.digests_day).all()).results || [];
+    const dig = (await env.DB.prepare(`SELECT u.*, COUNT(s.id) AS n FROM units u JOIN signals s ON s.unit_id = u.unit_id WHERE u.plan IN (${planMarks(DIGEST_PLANS)}) AND u.digest_on = 1 AND u.suspended = 0 AND s.source != 'manual' AND s.created_at >= ? GROUP BY u.unit_id LIMIT ?`).bind(...DIGEST_PLANS, since, CAPS.digests_day).all()).results || [];
     for (const u of dig) {
       if (!(await meterTake(env.DB, "digest", CAPS.digests_day))) break;
       const items = (await env.DB.prepare("SELECT source, title, org, country, deadline, url, score FROM signals WHERE unit_id = ? AND source != 'manual' AND created_at >= ? ORDER BY (deadline = '') ASC, deadline ASC LIMIT 15").bind(u.unit_id, since).all()).results || [];
@@ -311,8 +611,8 @@ export async function dailyCycle(env, opts = {}) {
   }
   // 6. outreach (v2) is queued in small batches on the 20-minute tick (D1 calls per invocation stay small)
   out.outreach = { reason: String(env.AUTO_OUTREACH || "off") === "on" ? "queued 3 at a time on the 20-minute tick (ramp 10/25/50 a day)" : "AUTO_OUTREACH is off" };
-  // 7. lapsed Pro back to free (Whop renewals extend licence_expires)
-  const exp = await env.DB.prepare("UPDATE units SET plan = 'free', updated_at = ? WHERE plan = 'pro' AND licence_expires != '' AND licence_expires < ?").bind(nowIso(), nowIso()).run();
+  // 7. Every lapsed paid tier returns to free and drops its stale licence material.
+  const exp = await env.DB.prepare(`UPDATE units SET plan = 'free', licence_key = '', licence_expires = '', updated_at = ? WHERE plan IN (${planMarks(PAID_PLANS)}) AND licence_expires != '' AND licence_expires < ?`).bind(nowIso(), ...PAID_PLANS, nowIso()).run();
   out.expired = Number((exp.meta && exp.meta.changes) || 0);
   // 8. clean-up
   const old = (days) => new Date(Date.now() - days * 864e5).toISOString();
@@ -321,20 +621,24 @@ export async function dailyCycle(env, opts = {}) {
   const r3 = await env.DB.prepare("DELETE FROM meter WHERE day < ?").bind(old(40).slice(0, 10)).run();
   const r4 = await env.DB.prepare("UPDATE outbox SET body = '' WHERE status IN ('sent', 'failed') AND created_at < ? AND body != ''").bind(old(60)).run();
   const r5 = await env.DB.prepare("DELETE FROM outbox WHERE status IN ('sent', 'failed') AND created_at < ?").bind(old(365)).run();
-  const r6 = await env.DB.prepare("DELETE FROM webhooks WHERE processed_at < ?").bind(old(90)).run(); // replay window is 300 s
-  out.pruned = { feed_cache: r1.meta.changes, audit: r2.meta.changes, meter: r3.meta.changes, outbox_bodies: r4.meta.changes, outbox: r5.meta.changes, webhooks: r6.meta.changes };
+  // Incomplete webhook claims are disposable. Completed webhook IDs and payment markers are not:
+  // they are replay/idempotency and accounting-security records, so daily cleanup must not erase them.
+  const r6 = await env.DB.prepare("DELETE FROM settings WHERE k LIKE ? AND updated_at < ?").bind(`${WEBHOOK_CLAIM_PREFIX}%`, old(1)).run();
+  out.pruned = { feed_cache: r1.meta.changes, audit: r2.meta.changes, meter: r3.meta.changes, outbox_bodies: r4.meta.changes, outbox: r5.meta.changes, webhook_claims: r6.meta.changes };
   await env.DB.prepare("INSERT INTO settings (k, v, updated_at) VALUES ('last_cycle', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at").bind(nowIso(), nowIso()).run();
   return out;
 }
 
 // ---------------------------------------------------------------- owner API
 async function adminApi(env, ctx, request, url, path) {
-  const body = request.method === "POST" ? await readJson(request) : {};
   const route = path.slice("/api/".length);
+  if (POST_ONLY_ADMIN_ROUTES.has(route) && request.method !== "POST") return json({ ok: false, error: "method not allowed" }, 405, { Allow: "POST" });
+  if (!["GET", "POST"].includes(request.method)) return json({ ok: false, error: "method not allowed" }, 405, { Allow: "GET, POST" });
+  const body = request.method === "POST" ? await readJson(request) : {};
   const DB = env.DB;
   switch (route) {
     case "meta":
-      return json({ ok: true, desks: Object.values(DESKS).map((d) => [d.id, d.name]), countries: Object.values(REGIONS).flatMap((r) => Object.entries(r.countries)).map(([cc, n]) => [cc, n]).sort((a, b) => a[1].localeCompare(b[1])) });
+      return json({ ok: true, desks: Object.values(DESKS).map((d) => [d.id, d.name]), countries: Object.values(REGIONS).flatMap((r) => Object.entries(r.countries)).map(([cc, n]) => [cc, n]).sort((a, b) => a[1].localeCompare(b[1])), plans: Object.values(PLANS).map((p) => [p.id, `${p.name} · ${p.price}`]) });
     case "overview": {
       const [u, l, m, a, lc, sig, sr] = await DB.batch([
         DB.prepare("SELECT plan, desk, COUNT(*) AS n FROM units GROUP BY plan, desk"),
@@ -347,8 +651,8 @@ async function adminApi(env, ctx, request, url, path) {
       ]);
       const hs = await harvestState(env);
       const hc = await harvestCounts(env);
-      const desks = { total: 0, pro: 0 };
-      for (const r of u.results) { desks.total += r.n; if (r.plan === "pro") desks.pro += r.n; desks[r.desk] = (desks[r.desk] || 0) + r.n; }
+      const desks = { total: 0, pro: 0, paid: 0 };
+      for (const r of u.results) { desks.total += r.n; if (r.plan === "pro") desks.pro += r.n; if (r.plan !== "free") desks.paid += r.n; desks[r.desk] = (desks[r.desk] || 0) + r.n; }
       const leads = {};
       for (const r of l.results) leads[r.status] = r.n;
       const mt = {};
@@ -366,11 +670,25 @@ async function adminApi(env, ctx, request, url, path) {
       return json({ ok: true, units: rows.map((r) => ({ ...unitView(r), signals: r.signals })) });
     }
     case "units/create": {
-      const u = await createUnit(env, { ...body, source: "owner" });
-      const link = await deskLink(env, u);
-      let emailed = false;
-      if (body.send_email && mail.mailArmed(env)) emailed = Boolean(await sendDeskLink(env, ctx, u, link, "new"));
-      return json({ ok: true, unit_id: u.unit_id, link, emailed });
+      const email = String(body.email || "").trim().toLowerCase();
+      const desk = String(body.desk || "");
+      const reply = async (u, existing) => {
+        const link = await deskLink(env, u);
+        let emailed = false;
+        if (!existing && body.send_email && mail.mailArmed(env)) emailed = Boolean(await sendDeskLink(env, ctx, u, link, "new"));
+        return json({ ok: true, unit_id: u.unit_id, link, emailed, existing });
+      };
+      const existing = isEmail(email) && DESKS[desk] ? await DB.prepare("SELECT * FROM units WHERE email = ? AND desk = ?").bind(email, desk).first() : null;
+      if (existing) return reply(existing, true);
+      try {
+        const u = await createUnit(env, { ...body, source: "owner" });
+        return reply(u, false);
+      } catch (error) {
+        if (error.code !== "DUPLICATE_DESK") throw error;
+        const u = await DB.prepare("SELECT * FROM units WHERE email = ? AND desk = ?").bind(email, desk).first();
+        if (u) return reply(u, true);
+        throw error;
+      }
     }
     case "units/link": {
       const u = await DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(String(body.unit_id || "")).first();
@@ -380,15 +698,40 @@ async function adminApi(env, ctx, request, url, path) {
     case "units/update": {
       const u = await DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(String(body.unit_id || "")).first();
       if (!u) return json({ ok: false, error: "desk not found" }, 404);
-      if (body.plan === "pro") await grantPro(env, u, new Date(Date.now() + 35 * 864e5).toISOString(), "owner");
-      if (body.plan === "free") await DB.prepare("UPDATE units SET plan = 'free', licence_key = '', licence_expires = '', updated_at = ? WHERE unit_id = ?").bind(nowIso(), u.unit_id).run();
-      if (typeof body.suspended === "boolean") await DB.prepare("UPDATE units SET suspended = ?, updated_at = ? WHERE unit_id = ?").bind(body.suspended ? 1 : 0, nowIso(), u.unit_id).run();
-      await audit(DB, "DESK_UPDATED", u.unit_id, JSON.stringify({ plan: body.plan, suspended: body.suspended }));
+      if (body.plan !== undefined && !PLANS[body.plan]) return json({ ok: false, error: "unknown plan" }, 400);
+      let changed = false;
+      if (paidPlan(body.plan)) { await grantPlan(env, u, body.plan, new Date(Date.now() + 35 * 864e5).toISOString(), "owner"); changed = true; }
+      if (body.plan === "free") { await DB.prepare("UPDATE units SET plan = 'free', licence_key = '', licence_expires = '', updated_at = ? WHERE unit_id = ?").bind(nowIso(), u.unit_id).run(); changed = true; }
+      if (typeof body.suspended === "boolean") { await DB.prepare("UPDATE units SET suspended = ?, updated_at = ? WHERE unit_id = ?").bind(body.suspended ? 1 : 0, nowIso(), u.unit_id).run(); changed = true; }
+      const fields = [], values = [];
+      for (const [key, limit] of [["city", 80], ["assets", 3000], ["keywords", 500]]) {
+        if (typeof body[key] === "string") { fields.push(`${key} = ?`); values.push(clip(body[key], limit)); }
+      }
+      if (fields.length) {
+        values.push(nowIso(), u.unit_id);
+        await DB.prepare(`UPDATE units SET ${fields.join(", ")}, updated_at = ? WHERE unit_id = ?`).bind(...values).run();
+        changed = true;
+      }
+      if (!changed) return json({ ok: false, error: "no supported changes supplied" }, 400);
+      await audit(DB, "DESK_UPDATED", u.unit_id, JSON.stringify({ plan: body.plan, suspended: body.suspended, profile: fields.length > 0 }));
       return json({ ok: true });
     }
     case "units/delete": {
       const id = String(body.unit_id || "");
-      await DB.batch([DB.prepare("DELETE FROM signals WHERE unit_id = ?").bind(id), DB.prepare("DELETE FROM unit_sources WHERE unit_id = ?").bind(id), DB.prepare("DELETE FROM units WHERE unit_id = ?").bind(id)]);
+      const u = await DB.prepare("SELECT unit_id FROM units WHERE unit_id = ?").bind(id).first();
+      if (!u) return json({ ok: false, error: "desk not found" }, 404);
+      await DB.batch([
+        DB.prepare("DELETE FROM signals WHERE unit_id = ?").bind(id),
+        DB.prepare("DELETE FROM unit_sources WHERE unit_id = ?").bind(id),
+        DB.prepare("DELETE FROM unit_source_keys WHERE unit_id = ?").bind(id),
+        // Customer-level pending_pro settings are shared by the customer's desks and are not pruned here.
+        // Membership ordering state belongs to the desk. Identity and financial rows deliberately
+        // remain, and provide the verified membership IDs whose access state can be pruned here.
+        DB.prepare("DELETE FROM settings WHERE k IN (SELECT ? || identity_id FROM whop_identities WHERE unit_id = ?)").bind(MEMBERSHIP_STATE_PREFIX, id),
+        // Keep webhook IDs, orders, deliverables, Whop identities and reversals for replay protection,
+        // accounting, dispute handling and payment security.
+        DB.prepare("DELETE FROM units WHERE unit_id = ?").bind(id),
+      ]);
       await audit(DB, "DESK_DELETED", id, "");
       return json({ ok: true });
     }
@@ -555,7 +898,7 @@ async function adminApi(env, ctx, request, url, path) {
         ...Object.values(PRODUCTS).map((p) => ({ name: `WHOP_URL_${p.env}`, ok: Boolean(checkoutUrl(env, p.id)), note: `${p.name} (${p.price}) checkout link. Without it the page says checkout opens soon. Plan id(s): WHOP_PLAN_${p.env}.` })),
         { name: "OWNER_EMAIL", ok: Boolean(env.OWNER_EMAIL || env.SUPPORT_EMAIL), note: "Where intake forms for paid services are sent (falls back to SUPPORT_EMAIL)." },
         { name: "WHOP_WEBHOOK_SECRET", ok: Boolean(env.WHOP_WEBHOOK_SECRET), note: "Verifies Whop webhooks at /hook/whop. Without it the webhook refuses everything." },
-        { name: "Whop plan ids", ok: Object.values(PRODUCTS).some((p) => env[`WHOP_PLAN_${p.env}`]), note: "WHOP_PLAN_PRO, _BID_DESK, _MEMO, _SETUP, _PACK (or product metadata deskos_product). With none set, any paid Whop event means Pro." },
+        { name: "Whop plan ids", ok: Object.values(PRODUCTS).some((p) => env[`WHOP_PLAN_${p.env}`]), note: "WHOP_PLAN_PRO, _BID_DESK, _COMPLETE, _MEMO, _SETUP, _PACK (or product metadata deskos_product). With none set, legacy events default to Pro; with IDs set, unidentified events are ignored." },
         { name: "SUPPORT_EMAIL", ok: Boolean(env.SUPPORT_EMAIL), note: "Shown in guides, terms and emails." },
       ];
       const meters = (await DB.prepare("SELECT k, n FROM meter WHERE day = ?").bind(today()).all()).results.reduce((o, r) => ((o[r.k] = r.n), o), {});
@@ -568,7 +911,7 @@ async function adminApi(env, ctx, request, url, path) {
         ["Desk sign-ups", "-", `${CAPS.signups_day} a day`, String(meters.signup || 0)],
         ["AI scoring calls (buyers' keys)", "-", `${CAPS.ai_calls_day} a day`, String(meters.ai_calls || 0)],
         ["OpenStreetMap hunts", "-", `1 automatic + ${CAPS.hunts_manual_day} manual a day`, String(meters.hunt_manual || 0)],
-        ["Pro digests", "-", `${CAPS.digests_day} a day`, String(meters.digest || 0)],
+        ["Paid-tier digests", "-", `${CAPS.digests_day} a day`, String(meters.digest || 0)],
         ["Cold first touches", "Gmail ~500 recipients/day (shared box)", `COLD_DAILY = ${env.COLD_DAILY || 12}`, "see Mail tab"],
       ];
       return json({ ok: true, checks, quota });
@@ -577,7 +920,7 @@ async function adminApi(env, ctx, request, url, path) {
       const tables = ["units", "signals", "leads", "dnc", "webhooks", "settings", "rails", "content", "mail_suppress"];
       const data = {};
       for (const t of tables) data[t] = (await DB.prepare(`SELECT * FROM ${t}`).all()).results;
-      return new Response(JSON.stringify({ exported_at: nowIso(), version: VERSION, tables: data }), { headers: { "Content-Type": "application/json", "Content-Disposition": `attachment; filename="deskos-backup-${today()}.json"`, "Cache-Control": "no-store" } });
+      return new Response(JSON.stringify({ exported_at: nowIso(), version: VERSION, tables: data }), { headers: { "Content-Type": "application/json", "Content-Disposition": `attachment; filename="bidfold-backup-${today()}.json"`, "Cache-Control": "no-store" } });
     }
   }
   return json({ ok: false, error: "not found" }, 404);
@@ -591,7 +934,7 @@ async function deskApi(env, ctx, request, unit, action) {
   switch (action) {
     case "awards": {
       // Free: own country, last 30 days. Pro: any award country, a year back, sector search, evaluated price range, subcontract radar.
-      const pro = unit.plan === "pro";
+      const pro = can(unit.plan, "awards_year");
       const own = AWARD_COUNTRIES[unit.country_code] ? unit.country_code : "";
       const want = String(body.cc || "").toUpperCase();
       const cc = pro && AWARD_COUNTRIES[want] ? want : own || (pro ? "KE" : "");
@@ -623,6 +966,7 @@ async function deskApi(env, ctx, request, unit, action) {
       await DB.prepare("DELETE FROM signals WHERE id = ? AND unit_id = ? AND source = 'manual'").bind(Number(body.id), id).run();
       return json({ ok: true });
     case "profile": {
+      if (body.digest_on && !can(unit.plan, "digest")) return json({ ok: false, error: "Daily digests are included in paid packages." }, 402);
       await DB.prepare("UPDATE units SET assets = ?, keywords = ?, digest_on = ?, updated_at = ? WHERE unit_id = ?").bind(clip(body.assets, 3000), clip(body.keywords, 500), body.digest_on ? 1 : 0, nowIso(), id).run();
       return json({ ok: true });
     }
@@ -630,17 +974,17 @@ async function deskApi(env, ctx, request, unit, action) {
       // regions (free: one; Pro: any) and sources (Pro; none ticked or all ticked = every source)
       const regions = cleanRegions(body.regions, unit.plan);
       if (!regions.length) return json({ ok: false, error: "Choose at least one region." }, 400);
-      if (Array.isArray(body.regions) && body.regions.length > regions.length && unit.plan !== "pro") return json({ ok: false, error: "The free desk follows one region. Pro follows as many as you like." }, 402);
+      if (Array.isArray(body.regions) && body.regions.length > regions.length && !can(unit.plan, "regions_all")) return json({ ok: false, error: "The free desk follows one region. Paid packages follow as many as you like." }, 402);
       const at = nowIso();
       const ops = [DB.prepare("UPDATE units SET region = ?, updated_at = ? WHERE unit_id = ?").bind(regions.join(","), at, id)];
-      if (unit.plan === "pro" && body.sources !== undefined) {
+      if (can(unit.plan, "sources_choose") && body.sources !== undefined) {
         ops.push(DB.prepare("INSERT INTO unit_sources (unit_id, sources, updated_at) VALUES (?, ?, ?) ON CONFLICT(unit_id) DO UPDATE SET sources = excluded.sources, updated_at = excluded.updated_at").bind(id, cleanSources(body.sources).join(","), at));
       }
       await DB.batch(ops);
       const u = await DB.prepare("SELECT * FROM units WHERE unit_id = ?").bind(id).first();
       let added = 0;
       if (DESKS[u.desk].feed && (await meterTake(DB, `feedfill:${id}`, 3))) added = await deliverOne(env, u, { days: 7 }).catch(() => 0);
-      await audit(DB, "FEED_CHOICE", id, `${regions.join(",")} | ${unit.plan === "pro" ? cleanSources(body.sources).join(",") || "all" : "all"}`);
+      await audit(DB, "FEED_CHOICE", id, `${regions.join(",")} | ${can(unit.plan, "sources_choose") ? cleanSources(body.sources).join(",") || "all" : "all"}`);
       return json({ ok: true, added, unit: unitView(u, { sources: await unitSources(env, u) }), signals: await signalsOf(env, id) });
     }
     case "ai_save": {
@@ -679,7 +1023,7 @@ async function deskApi(env, ctx, request, unit, action) {
       const source = String(body.source || "");
       const spec = BYOK_SOURCES[source];
       if (!spec) return json({ ok: false, error: "Choose a source." }, 400);
-      if (!can(unit.plan, "byok_sources") || !can(unit.plan, spec.plan)) return json({ ok: false, error: `${spec.label} is included in ${PLANS[spec.plan].name} and above.` }, 402);
+      if (!can(unit.plan, "byok_sources") || !atLeast(unit.plan, spec.plan)) return json({ ok: false, error: `${spec.label} is included in ${PLANS[spec.plan].name} and above.` }, 402);
       const key = String(body.key || "").trim();
       const extra = source === "ocds" ? String(body.extra || "").trim() : "";
       if (source === "sam" && (key.length < 20 || key.length > 200 || /\s/.test(key))) return json({ ok: false, error: "That does not look like a SAM.gov API key." }, 400);
@@ -700,7 +1044,9 @@ async function deskApi(env, ctx, request, unit, action) {
     }
     case "source_key_test": {
       const source = String(body.source || "");
-      if (!BYOK_SOURCES[source]) return json({ ok: false, error: "Choose a source." }, 400);
+      const spec = BYOK_SOURCES[source];
+      if (!spec) return json({ ok: false, error: "Choose a source." }, 400);
+      if (!can(unit.plan, "byok_sources") || !atLeast(unit.plan, spec.plan)) return json({ ok: false, error: `${spec.label} is included in ${PLANS[spec.plan].name} and above.` }, 402);
       const row = (await DB.prepare("SELECT * FROM unit_source_keys WHERE unit_id = ? AND source = ?").bind(id, source).first()) || {};
       const key = body.key ? String(body.key).trim() : (row.key_sealed ? await openSecret(env.DESKOS_LICENSE_SECRET, row.key_sealed) : "");
       if (!key && source !== "ocds") return json({ ok: false, error: "Save a key first." }, 409);
@@ -708,17 +1054,22 @@ async function deskApi(env, ctx, request, unit, action) {
       catch (er) { return json({ ok: false, error: String(er && er.message || er) }, 502); }
     }
     case "source_key_fetch": {
+      if (!can(unit.plan, "byok_sources")) return json({ ok: false, error: "Customer source keys are included in paid packages." }, 402);
       const r = await deliverByok(env, unit).catch((er) => ({ error: String(er && er.message || er) }));
       return json({ ok: !r.error, ...r, signals: await signalsOf(env, id) });
     }
     case "licence": {
       const v = await verifyLicence(env.DESKOS_LICENSE_SECRET, body.key, id);
       if (!v.valid) return json({ ok: false, error: v.error }, 403);
-      if (v.tier === "pro" && (unit.plan !== "pro" || unit.licence_expires < v.expires)) {
-        await DB.prepare("UPDATE units SET plan = 'pro', licence_key = ?, licence_expires = ?, updated_at = ? WHERE unit_id = ?").bind(String(body.key).trim(), v.expires, nowIso(), id).run();
-        await audit(DB, "LICENCE_APPLIED", id, v.expires);
+      if (!paidPlan(v.tier)) return json({ ok: false, error: "That licence tier is not supported." }, 403);
+      const currentRank = PLAN_RANK[unit.plan] || 0, newRank = PLAN_RANK[v.tier] || 0;
+      const newer = newRank > currentRank || (newRank === currentRank && Date.parse(v.expires) > Date.parse(unit.licence_expires || 0));
+      if (newer) {
+        await DB.prepare("UPDATE units SET plan = ?, licence_key = ?, licence_expires = ?, updated_at = ? WHERE unit_id = ?").bind(v.tier, String(body.key).trim(), v.expires, nowIso(), id).run();
+        await audit(DB, "LICENCE_APPLIED", id, `${v.tier} ${v.expires}`);
+        return json({ ok: true, plan: v.tier, expires: v.expires, applied: true });
       }
-      return json({ ok: true, plan: v.tier, expires: v.expires });
+      return json({ ok: true, plan: unit.plan, expires: unit.licence_expires, applied: false });
     }
     case "relink": {
       if (!mail.mailArmed(env)) return json({ ok: false, error: "Email is not available right now, so a fresh link cannot be sent. Try again later." }, 503);
@@ -740,7 +1091,8 @@ function csvCell(v) {
 }
 
 function deskServices(env) {
-  return ["bid_desk", "bid_check", "memo", "setup", "pack"].map((id) => ({ id, name: PRODUCTS[id].name, price: PRODUCTS[id].price, feeling: PRODUCTS[id].feeling, url: checkoutUrl(env, id) }));
+  // Legacy one-offs remain resolvable for existing orders, but are not new-sales UI.
+  return Object.values(PRODUCTS).filter((p) => p.sell !== false && p.kind === "service").map((p) => ({ id: p.id, name: p.name, price: p.price, feeling: p.feeling, url: checkoutUrl(env, p.id) }));
 }
 
 // ---------------------------------------------------------------- sample desk
@@ -794,9 +1146,9 @@ async function route(request, env, ctx) {
     }
     if (STATIC_JS[path]) return new Response(STATIC_JS[path](), { headers: { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "public, max-age=600", "X-Content-Type-Options": "nosniff" } });
     if (path === "/health" || path === "/deskos/health") {
-      return json({ ok: configured(env), service: "deskos", version: VERSION, mail_armed: mail.mailArmed(env), outreach: env.AUTO_OUTREACH === "on" && String(env.POSTAL_ADDRESS || "").trim().length >= 10, whop: Boolean(env.WHOP_WEBHOOK_SECRET && Object.keys(PRODUCTS).some((id) => checkoutUrl(env, id))) }, configured(env) ? 200 : 503, { "Cache-Control": "public, max-age=60" });
+      return json({ ok: configured(env), service: "bidfold", version: VERSION, mail_armed: mail.mailArmed(env), outreach: env.AUTO_OUTREACH === "on" && String(env.POSTAL_ADDRESS || "").trim().length >= 10, whop: Boolean(env.WHOP_WEBHOOK_SECRET && Object.keys(PRODUCTS).some((id) => checkoutUrl(env, id))) }, configured(env) ? 200 : 503, { "Cache-Control": "public, max-age=60" });
     }
-    if (!configured(env)) return json({ ok: false, error: "Bidfold is not configured yet (DESKOS_ADMIN_TOKEN and DESKOS_LICENSE_SECRET, 24+ characters)." }, 503);
+    if (!configured(env)) return json({ ok: false, error: "Bidfold is not configured yet (DESKOS_ADMIN_TOKEN and DESKOS_LICENSE_SECRET need 24+ characters; DESKOS_OWNER_PASSWORD needs 16+)." }, 503);
 
     try {
       // ---------------- public pages
@@ -923,7 +1275,10 @@ async function route(request, env, ctx) {
           }
           if (!(await meterTake(env.DB, "signup", CAPS.signups_day))) return json({ ok: false, error: "Bidfold has reached today's sign-up limit. Try again tomorrow." }, 429);
           let u;
-          try { u = await createUnit(env, { ...body, source: "signup" }); } catch (er) { return json({ ok: false, error: er.message }, 400); }
+          try { u = await createUnit(env, { ...body, source: "signup" }); } catch (er) {
+            if (er.code === "DUPLICATE_DESK") return json({ ok: true, message: `You already have this desk. Use the latest link emailed to ${email}.` });
+            return json({ ok: false, error: er.message }, 400);
+          }
           // signing up is consent: lift an earlier cold-email unsubscribe for desk mail (bounces stay suppressed)
           await env.DB.prepare("DELETE FROM mail_suppress WHERE email = ? AND reason = 'unsubscribed'").bind(u.email).run();
           await sendDeskLink(env, ctx, u, await deskLink(env, u), "new");
@@ -975,13 +1330,13 @@ async function route(request, env, ctx) {
           if (unit.last_seen.slice(0, 10) !== today()) await env.DB.prepare("UPDATE units SET last_seen = ? WHERE unit_id = ?").bind(nowIso(), unitId).run();
           const key = unit.ai_key_sealed ? await openSecret(env.DESKOS_LICENSE_SECRET, unit.ai_key_sealed) : "";
           return html(deskPage({ unit: unitView(unit, { hint: maskKey(key), sources: await unitSources(env, unit) }), signals: await signalsOf(env, unitId), calculators: DESKS[unit.desk].calculators,
-            whop_url: checkoutUrl(env, can(unit.plan, "readiness_pack") ? "complete" : "pro"), upgrade: Object.keys(PLANS).filter((id) => id !== unit.plan).map((id) => ({ id, name: PLANS[id].name, price: PLANS[id].price, url: checkoutUrl(env, id) })),
+            whop_url: checkoutUrl(env, can(unit.plan, "readiness_pack") ? "complete" : "pro"), upgrade: Object.keys(PLANS).filter((id) => id !== "free" && (PLAN_RANK[id] || 0) > (PLAN_RANK[unit.plan] || 0)).map((id) => ({ id, name: PLANS[id].name, price: PLANS[id].price, url: checkoutUrl(env, id) })),
             services: deskServices(env), pack: can(unit.plan, "readiness_pack") ? packList() : [],
             byok: await unitSourceKeys(env, unit), byok_specs: Object.values(BYOK_SOURCES) }));
         }
         if (method === "GET" && dm[2] && dm[2].startsWith("pack/")) {
-          // The Tender Readiness Pack is included in Pro.
-          if (!can(unit.plan, "readiness_pack")) return html(messagePage("Pro feature", "The Tender Readiness Pack is included in Bidfold Pro and above.", false), 402);
+          // The Tender Readiness Pack is included in Pro and every higher tier.
+          if (!can(unit.plan, "readiness_pack")) return html(messagePage("Paid feature", "The Tender Readiness Pack is included in Bidfold Pro and above.", false), 402);
           const f = dm[2].slice(5);
           const bytes = packFile(f);
           if (!bytes) return html(messagePage("Not found", "That file is not in the pack.", false), 404);
@@ -992,7 +1347,7 @@ async function route(request, env, ctx) {
           const rows = await signalsOf(env, unitId, 1000);
           const head = ["title", "organisation", "country", "type", "deadline", "link", "contact", "notes", "score", "why", "next_step", "status", "source", "added"];
           const csv = [head.join(","), ...rows.map((r) => [r.title, r.org, r.country, r.kind, r.deadline, r.url, r.contact, r.notes, r.score, r.score_why, r.next_step, r.status, r.source, r.created_at].map(csvCell).join(","))].join("\r\n");
-          return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="deskos-signals-${today()}.csv"`, "Cache-Control": "no-store" } });
+          return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="bidfold-signals-${today()}.csv"`, "Cache-Control": "no-store" } });
         }
         if (method === "POST" && dm[2] && dm[2].startsWith("api/")) {
           if (request.headers.get("X-Requested-With") !== "deskos-desk") return json({ ok: false, error: "bad request" }, 400);

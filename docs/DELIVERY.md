@@ -1,36 +1,22 @@
-# Delivering a paid file to a Whop buyer
+# Delivering paid files
 
-Whop's API has no product-level file attachment that an account (company) key can write. What it
-does have is a **private experience**: `POST /experiences {app_id, company_id, name, is_public:false}`
-with the Forums app (`app_dYfm2IdXhDMquv`). Every purchase makes the buyer a member of the company,
-so a post in a private experience is visible to buyers and to nobody else.
+## Current Bidfold Worker route
 
-Bidfold's private experience is **Purchases** — `exp_yFfuj5mvm1UMPQ`.
+The current Tender Readiness Pack is **not** delivered through a public Whop CDN URL. `scripts/build_pack.py` embeds the four Office files as base64 in `worker/src/packfiles.js`. The Worker serves those bytes in two ways:
 
-## The one thing that does not work
+1. **Pro and higher desks:** `/os/<desk>/pack/<file>` requires the normal authenticated desk cookie and the `readiness_pack` entitlement. Responses are `private, no-store`.
+2. **Legacy download orders:** `/order/<order>/file/<file>?t=<token>` requires the order’s signed bearer token, a `download` product, and an order that is not cancelled or refunded. A final reversal closes the matched one-time order and therefore its file route. The link is a bearer capability: forwarding it before closure forwards access; it is not per-session identity authorization.
 
-* A file uploaded with `visibility: private` comes back with a **pre-signed S3 URL that expires in
-  24 hours**. A post cannot point at it: the buyer who arrives next week finds a dead link.
-* `POST /forum_posts` with `attachments` returns *"Attachments are not supported for Account API
-  keys"*.
+The files under `products/` are legacy source artefacts. They are not automatically deployed or served by the Worker. Rebuild and review the current embedded pack with `scripts/build_pack.py`, then run the Worker tests; do not assume that editing a file under `products/` changes what buyers receive.
 
-So the files are uploaded `visibility: public` (a stable CDN URL) and the links live only inside the
-private experience. That is obscurity, not authorisation: a buyer who forwards a link forwards the
-file.
+Human memos, Bid Checks, setup and review calls are separate operator-fulfilled services. A PDF worksheet in `products/packs/` is not evidence that one of those services was performed.
 
-## What to do when gating must be real
+## Legacy Whop private-experience note
 
-Pick one, in order of cost:
+An older delivery route used a private Whop experience containing links to files uploaded with public visibility. That route must not be treated as access control:
 
-1. **Dashboard attach (3 minutes per product).** Product → Files → upload the PDF/XLSX. Whop then
-   serves it to buyers only and re-signs access per session. Delete the link from the Purchases post
-   when you do, so there is one route to the file, not two.
-2. **Gate at the edge (one Worker route).** A Worker on the venture's own domain that takes
-   `?f=<file_id>`, reads the caller's Whop session, calls `GET /files/<id>` with the *caller's* token
-   and 302s to the freshly signed URL. No stored links, no expiry problem, revocation is Whop's. This
-   is the only option that stays automatic as products are added.
-3. **Serve from the app.** The buyer is already inside the venture's Whop app; the app can fetch the
-   signed URL at render time and never expose a durable link.
+- A stable public CDN URL remains fetchable by anyone who obtains it, including someone to whom a buyer forwards it.
+- Hiding the link inside a private experience is obscurity, not authorization.
+- A private upload’s expiring signed URL is not a durable post link.
 
-Until one of those exists, the private experience plus a public URL is what the estate has, and the
-posts say so plainly rather than implying a gate that is not there.
+Do not use that legacy public-URL pattern for new paid delivery. If old posts still exist, replace them with a Whop dashboard file attachment or an edge/app route that authorizes the caller and obtains a fresh signed URL, then remove the public links. Verify the current Whop API capabilities before relying on this historical note; the Worker route above is the repository’s implemented behavior.

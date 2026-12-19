@@ -104,11 +104,17 @@ export async function meterGet(db, key) {
 export async function meterAdd(db, key, by = 1) {
   await db.prepare("INSERT INTO meter (day, k, n) VALUES (?, ?, ?) ON CONFLICT(day, k) DO UPDATE SET n = n + excluded.n").bind(today(), key, by).run();
 }
-// returns true (and counts) when under the cap
+// Atomically consume quota when under the cap. The INSERT and conflicting UPDATE
+// both enforce the limit, so concurrent requests cannot all pass a separate SELECT.
 export async function meterTake(db, key, cap, by = 1) {
-  if ((await meterGet(db, key)) + by > cap) return false;
-  await meterAdd(db, key, by);
-  return true;
+  const limit = Number(cap), amount = Number(by);
+  if (!Number.isFinite(limit) || limit < 0 || !Number.isInteger(amount) || amount < 1) throw new Error("Invalid meter limit");
+  const row = await db.prepare(`INSERT INTO meter (day, k, n)
+    SELECT ?, ?, ? WHERE ? <= ?
+    ON CONFLICT(day, k) DO UPDATE SET n = meter.n + excluded.n
+    WHERE meter.n + excluded.n <= ?
+    RETURNING n`).bind(today(), key, amount, amount, limit, limit).first();
+  return Boolean(row);
 }
 
 export async function audit(db, event, unitId = "", detail = "") {

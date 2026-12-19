@@ -149,7 +149,7 @@ export function deskApp(CALC) {
     var box = document.getElementById("feed-prefs");
     if (!box) return;
     clear(box);
-    var pro = D.unit.plan === "pro";
+    var pro = Boolean(D.unit.caps && D.unit.caps.awards_year);
     var picked = (D.unit.regions || []).slice();
     var srcs = (D.unit.sources || []).slice();
     box.appendChild(el("h3", { text: "Regions and sources" }));
@@ -241,7 +241,7 @@ export function deskApp(CALC) {
       api("score").then(function (j) { b.disabled = false; toast(j.scored ? "Scored " + j.scored + " signals with " + j.model : "Nothing to score"); if (j.signals) { D.signals = j.signals; renderSignals(); } })
         .catch(function (er) { b.disabled = false; fail(er); });
     } } }));
-    if (D.unit.plan === "pro" && !D.sample) t.appendChild(el("a", { class: "btn small alt", href: base + "/export.csv", text: "Export CSV" }));
+    if (D.unit.caps && D.unit.caps.csv_export && !D.sample) t.appendChild(el("a", { class: "btn small alt", href: base + "/export.csv", text: "Export CSV" }));
     t.appendChild(form);
   }
 
@@ -275,15 +275,17 @@ export function deskApp(CALC) {
     var box = clear(document.getElementById("profile"));
     var assets = el("textarea", { id: "p-assets", maxlength: "3000" }); assets.value = D.unit.assets || "";
     var kws = el("input", { id: "p-kw", maxlength: "500" }); kws.value = D.unit.keywords || "";
-    var dig = el("input", { id: "p-dig", type: "checkbox", style: "width:auto" }); dig.checked = Boolean(D.unit.digest_on);
+    var canDigest = Boolean(D.unit.caps && D.unit.caps.digest);
+    var filterNotices = Boolean(D.unit.caps && D.unit.caps.keyword_sources);
+    var dig = el("input", { id: "p-dig", type: "checkbox", style: "width:auto" }); dig.checked = canDigest && Boolean(D.unit.digest_on);
     box.appendChild(el("h3", { text: "Assets and keywords" }));
     box.appendChild(el("p", { class: "small muted", text: "Describe what your firm offers: services, routes, sectors, registrations. Your AI key uses this to score signals." }));
     box.appendChild(el("label", { for: "p-assets", text: "What we offer" })); box.appendChild(assets);
     box.appendChild(el("label", { for: "p-kw", text: "Keywords (comma separated)" })); box.appendChild(kws);
-    box.appendChild(el("p", { class: "small muted", text: D.unit.feed ? (D.unit.plan === "pro" ? "On Pro, only notices that mention one of these keywords are added (leave empty for all)." : "On Pro, these keywords also filter which notices are added.") : "Keywords help the AI scoring." }));
-    if (D.unit.plan === "pro") box.appendChild(el("label", {}, [dig, " Email me when new matching notices arrive"]));
+    box.appendChild(el("p", { class: "small muted", text: D.unit.feed ? (filterNotices ? "Only notices that mention one of these keywords are added (leave empty for all)." : "Keywords help AI scoring. Paid packages can also filter which notices are added.") : "Keywords help the AI scoring." }));
+    if (canDigest) box.appendChild(el("label", {}, [dig, " Email me when new matching notices arrive"]));
     box.appendChild(el("button", { class: "btn", style: "margin-top:10px", text: "Save", on: { click: function () {
-      api("profile", { assets: assets.value, keywords: kws.value, digest_on: dig.checked }).then(function () { D.unit.assets = assets.value; D.unit.keywords = kws.value; toast("Saved"); }).catch(fail);
+      api("profile", { assets: assets.value, keywords: kws.value, digest_on: dig.checked }).then(function () { D.unit.assets = assets.value; D.unit.keywords = kws.value; D.unit.digest_on = dig.checked; toast("Saved"); }).catch(fail);
     } } }));
   }
 
@@ -335,15 +337,26 @@ export function deskApp(CALC) {
       ]);
       if (urlIn) { card.appendChild(el("label", { text: "Feed URL" })); card.appendChild(urlIn); }
       var row = el("div", { class: "row", style: "margin-top:8px" });
-      row.appendChild(el("button", { class: "btn small", text: state && state.saved ? "Replace" : "Save", on: { click: function (e) {
+      row.appendChild(el("button", { class: "btn small", text: state ? "Replace" : "Save", on: { click: function (e) {
         e.target.disabled = true;
-        api("source_key_save", { source: spec.id, key: keyIn.value, extra: urlIn ? urlIn.value : "" }).then(function (j) { D.byok = j.byok; D.signals = j.signals || D.signals; keyIn.value = ""; renderSources(); renderSignals(); toast("Saved" + (j.added && j.added[spec.id] ? ": " + j.added[spec.id].added + " new notices" : "")); })
+        api("source_key_save", { source: spec.id, key: keyIn.value, extra: urlIn ? urlIn.value : "" }).then(function (j) {
+          D.byok = j.byok || D.byok; D.signals = j.signals || D.signals; keyIn.value = ""; renderSources(); renderSignals();
+          var result = j.added && j.added[spec.id];
+          if (result && result.error) throw new Error("Saved, but the feed fetch failed: " + result.error);
+          toast("Saved" + (result ? ": " + result.added + " new notices" : ""));
+        })
           .catch(function (er) { e.target.disabled = false; fail(er); });
       } } }));
-      if (state && state.saved) {
+      if (state) {
         row.appendChild(el("button", { class: "btn small alt", text: "Test", on: { click: function (e) { e.target.disabled = true; api("source_key_test", { source: spec.id }).then(function (j) { e.target.disabled = false; out.textContent = "Works: " + j.test.found + " notices found just now."; }).catch(function (er) { e.target.disabled = false; out.textContent = er.message; }); } } }));
-        row.appendChild(el("button", { class: "btn small alt", text: "Fetch now", on: { click: function (e) { e.target.disabled = true; api("source_key_fetch", {}).then(function (j) { D.signals = j.signals || D.signals; renderSignals(); out.textContent = "Fetched."; e.target.disabled = false; }).catch(function (er) { e.target.disabled = false; out.textContent = er.message; }); } } }));
-        row.appendChild(el("button", { class: "btn small danger", text: "Remove", on: { click: function () { if (!confirm("Remove this key?")) return; api("source_key_remove", { source: spec.id }).then(function (j) { D.byok = j.byok; renderSources(); }).catch(fail); } } }));
+        row.appendChild(el("button", { class: "btn small alt", text: "Fetch now", on: { click: function (e) { e.target.disabled = true; api("source_key_fetch", {}).then(function (j) {
+          D.signals = j.signals || D.signals; renderSignals();
+          var result = j[spec.id];
+          if (result && result.error) throw new Error(result.error);
+          out.textContent = result ? "Fetched: " + result.added + " new notices." : "Fetched.";
+          e.target.disabled = false;
+        }).catch(function (er) { e.target.disabled = false; out.textContent = er.message; }); } } }));
+        row.appendChild(el("button", { class: "btn small danger", text: "Remove", on: { click: function () { if (!confirm("Remove this feed and its saved key?")) return; api("source_key_remove", { source: spec.id }).then(function (j) { D.byok = j.byok; renderSources(); }).catch(fail); } } }));
       }
       card.appendChild(row); card.appendChild(out);
       box.appendChild(card);
@@ -367,7 +380,10 @@ export function deskApp(CALC) {
           el("div", { class: "small muted", text: "Use the same email as this desk (" + D.unit.email + ") so it switches on by itself." })]),
       ]));
     });
-    if (!paid) box.appendChild(el("p", { class: "note small", text: "Four packages: Free, Pro ($49), Bid Desk ($190) and Complete ($399, every feature). See them side by side at /plans." }));
+    if (!paid) {
+      var packageLine = ["free", "pro", "bid_desk", "complete"].map(function (id) { var p = D.plans[id]; return p ? p.name.replace("Bidfold ", "") + " (" + p.price + ")" : ""; }).filter(Boolean).join(", ");
+      box.appendChild(el("p", { class: "note small", text: "Four packages: " + packageLine + ". See them side by side at /plans." }));
+    }
     if (D.services && D.services.length) {
       box.appendChild(el("h3", { text: "When you want a person on it", style: "margin-top:22px" }));
       D.services.forEach(function (s) {
@@ -437,7 +453,7 @@ export function consoleApp() {
         pane.appendChild(el("div", { class: "grid" }, [
           card("Desks", [kv(j.desks)]), card("Leads", [kv(j.leads)]), card("Mail today", [kv(j.mail_today)]), card("Today's meters", [kv(j.meters)]),
         ]));
-        pane.appendChild(card("Daily cycle", [el("p", { class: "small muted", text: "Runs by itself at 05:00 UTC, after the 04:20 UTC tender harvest: new notices into desks (World Bank fallback if the harvest is late), Pro scoring and digests, one OpenStreetMap hunt, first touches (if AUTO_OUTREACH is on), licence expiry, clean-up." }),
+        pane.appendChild(card("Daily cycle", [el("p", { class: "small muted", text: "Runs by itself at 05:00 UTC, after the 04:20 UTC tender harvest: new notices into desks (World Bank fallback if the harvest is late), paid-tier scoring and digests, one OpenStreetMap hunt, first touches (if AUTO_OUTREACH is on), licence expiry, clean-up." }),
           el("p", { class: "small", text: "Last run: " + (j.last_cycle || "never") }),
           el("button", { class: "btn small", text: "Run it now", on: { click: function (e) { e.target.disabled = true; api("cycle", {}).then(function (r) { toast("Done: " + JSON.stringify(r.result).slice(0, 300)); views.overview(); }).catch(function (er) { e.target.disabled = false; fail(er); }); } } })]));
         var h = j.harvest || { sources: [] };
@@ -451,15 +467,15 @@ export function consoleApp() {
     desks: function () {
       return api("units").then(function (j) {
         clear(pane);
-        var res = el("div", { style: "margin-top:10px" });
         pane.appendChild(card("Create a desk", [].concat(
           input("u-firm", "Firm name", { maxlength: "120" }), input("u-email", "Email", { type: "email" }),
           select("u-desk", "Desk", META.desks, "tender_esg"), select("u-cc", "Country", META.countries, "KE"), input("u-city", "City", {}),
+          input("u-assets", "What they offer (optional)", { tag: "textarea", maxlength: "3000" }), input("u-keywords", "Keywords, comma separated (optional)", { maxlength: "500" }),
           [el("label", {}, [el("input", { id: "u-send", type: "checkbox", style: "width:auto", checked: true }), " Email the desk link to them"]),
             el("button", { class: "btn", style: "margin-top:10px", text: "Create", on: { click: function () {
-              api("units/create", { firm_name: v("u-firm"), email: v("u-email"), desk: v("u-desk"), country_code: v("u-cc"), city: v("u-city"), send_email: v("u-send") })
-                .then(function (r) { clear(res).appendChild(el("div", { class: "ok-box" }, ["Created. Link: ", el("a", { href: r.link, target: "_blank", rel: "noopener", text: r.link }), r.emailed ? " (emailed)" : " (not emailed)"])); views.desks(); }).catch(fail);
-            } } }), res])));
+              api("units/create", { firm_name: v("u-firm"), email: v("u-email"), desk: v("u-desk"), country_code: v("u-cc"), city: v("u-city"), assets: v("u-assets"), keywords: v("u-keywords"), send_email: v("u-send") })
+                .then(function (r) { return views.desks().then(function () { pane.prepend(el("div", { class: "ok-box" }, [r.existing ? "Existing desk. Link: " : "Created. Link: ", el("a", { href: r.link, target: "_blank", rel: "noopener", text: r.link }), r.emailed ? " (emailed)" : " (not emailed)"])); }); }).catch(fail);
+            } } })])));
         var rows = (j.units || []).map(function (u) {
           return el("tr", {}, [
             el("td", {}, [el("b", { text: u.firm_name }), el("div", { class: "small muted", text: u.email })]),
@@ -467,7 +483,8 @@ export function consoleApp() {
             el("td", { class: "small", text: "signals " + u.signals + " · key " + (u.ai_configured ? "yes" : "no") }), el("td", { class: "small", text: (u.last_seen || "never").slice(0, 10) }),
             el("td", {}, [
               el("button", { class: "btn small alt", text: "Link", on: { click: function () { api("units/link", { unit_id: u.unit_id }).then(function (r) { prompt("Desk link (private):", r.link); }).catch(fail); } } }), " ",
-              el("button", { class: "btn small alt", text: u.plan === "pro" ? "Set free" : "Give Pro 35d", on: { click: function () { api("units/update", { unit_id: u.unit_id, plan: u.plan === "pro" ? "free" : "pro" }).then(views.desks).catch(fail); } } }), " ",
+              ...select(`u-plan-${u.unit_id}`, "Plan", META.plans, u.plan),
+              el("button", { class: "btn small alt", text: "Save plan", on: { click: function () { api("units/update", { unit_id: u.unit_id, plan: v(`u-plan-${u.unit_id}`) }).then(views.desks).catch(fail); } } }), " ",
               el("button", { class: "btn small alt", text: u.suspended ? "Unsuspend" : "Suspend", on: { click: function () { api("units/update", { unit_id: u.unit_id, suspended: !u.suspended }).then(views.desks).catch(fail); } } }), " ",
               el("button", { class: "btn small danger", text: "Delete", on: { click: function () { if (confirm("Delete " + u.firm_name + " and all its signals?")) api("units/delete", { unit_id: u.unit_id }).then(views.desks).catch(fail); } } }),
             ]),

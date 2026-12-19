@@ -1,42 +1,50 @@
 [
  {
   "title": "Does Bidfold write the bid for me?",
-  "url": "https://bidfold-store.pages.dev/answers/does-bidfold-write-the-bid-for-me/",
-  "excerpt": "No. It finds the notice, does the arithmetic and produces a written bid/no-bid decision; the proposal itself stays with the firm."
+  "url": "https://deskos.bidfold.workers.dev/plans?ref=whop-blog-write",
+  "legacy_url": "https://bidfold-store.pages.dev/answers/does-bidfold-write-the-bid-for-me/",
+  "excerpt": "No. Bidfold supplies notices, calculators and blank worksheets. A Bid/No-Bid Memo or Bid Check is written by a person after intake; the proposal and submission remain with the firm."
  },
  {
   "title": "How much does Bidfold cost?",
-  "url": "https://bidfold-store.pages.dev/answers/how-much-does-bidfold-cost/",
-  "excerpt": "The free desk costs nothing. Bidfold Pro is $19 a month and Bid Desk is $69 a month. One-off packs are $9 for the Tender Readiness Pack, $29 for a Bid/No-Bid Memo and $39 for Desk Setup or a Bid Check."
+  "url": "https://deskos.bidfold.workers.dev/plans?ref=whop-blog-cost",
+  "legacy_url": "https://bidfold-store.pages.dev/answers/how-much-does-bidfold-cost/",
+  "excerpt": "The free desk is $0. Current monthly packages are Bidfold Pro at $49, Bid Desk at $190 and Complete at $399. Legacy one-off products remain resolvable for old orders but are not offered as new sales."
  },
  {
   "title": "How often is the tender list updated?",
-  "url": "https://bidfold-store.pages.dev/answers/how-often-is-the-tender-list-updated/",
-  "excerpt": "The sequence has 6 stated steps and 4 deliverables. What follows is the order they actually occur in, not a marketing order."
+  "url": "https://deskos.bidfold.workers.dev/sources?ref=whop-blog-updates",
+  "legacy_url": "https://bidfold-store.pages.dev/answers/how-often-is-the-tender-list-updated/",
+  "excerpt": "The public harvest runs daily. Saved compatible customer feeds are also read during normal desk delivery and can be fetched explicitly. If the harvest is over 36 hours old, desks use the World Bank fallback until a fresh harvest arrives."
  },
  {
   "title": "Is there a free version?",
-  "url": "https://bidfold-store.pages.dev/answers/is-there-a-free-version/",
-  "excerpt": "Yes. The free desk shows what is open in your regions and includes the calculators; paid tiers add the bid desk, memos and setup."
+  "url": "https://deskos.bidfold.workers.dev/free?ref=whop-blog-free",
+  "legacy_url": "https://bidfold-store.pages.dev/answers/is-there-a-free-version/",
+  "excerpt": "Yes. The free desk includes the calculators, one tender region with the home country first, limited signals and the Monday country email. Paid packages add software limits and, where stated, human services arranged by email."
  },
  {
   "title": "What is Bidfold?",
-  "url": "https://bidfold-store.pages.dev/answers/what-is-bidfold/",
-  "excerpt": "Bidfold is a tender desk: it reads 13 public tender sources every morning and puts the open notices for your regions in one place, with calculators for the sums that decide the bid."
+  "url": "https://deskos.bidfold.workers.dev/?ref=whop-blog-about",
+  "legacy_url": "https://bidfold-store.pages.dev/answers/what-is-bidfold/",
+  "excerpt": "Bidfold is a set of working desks for customs/freight/IP, DMC/safari and tender/ESG firms. The tender desk harvests 13 public sources daily, with optional SAM.gov and compatible customer feeds, beside 30 calculators."
  },
  {
   "title": "Which countries are covered?",
-  "url": "https://bidfold-store.pages.dev/answers/which-countries-are-covered/",
-  "excerpt": "The sources are multi-continent and the desk is filtered to the regions a firm selects, with open tenders listed by country."
+  "url": "https://deskos.bidfold.workers.dev/tenders?ref=whop-blog-countries",
+  "legacy_url": "https://bidfold-store.pages.dev/answers/which-countries-are-covered/",
+  "excerpt": "Notices can be filtered by country and region, but coverage depends on what each source publishes. Bidfold does not claim every portal or every country is covered; the sources page lists current coverage and known gaps."
  },
  {
   "title": "Which tender sources does Bidfold read?",
-  "url": "https://bidfold-store.pages.dev/answers/which-tender-sources-does-bidfold-read/",
-  "excerpt": "13 public sources, including the World Bank, UN agencies, UNDP, the EBRD, the EU&#x27;s TED and national procurement portals across four continents."
+  "url": "https://deskos.bidfold.workers.dev/sources?ref=whop-blog-source-list",
+  "legacy_url": "https://bidfold-store.pages.dev/answers/which-tender-sources-does-bidfold-read/",
+  "excerpt": "The public list has 13 sources, including World Bank, UNGM, UNDP, EBRD, TED and national procurement portals. SAM.gov is optional with a key; Complete also supports a compatible customer-supplied OCDS/JSON feed, not arbitrary portal automation."
  },
  {
   "title": "Bidfold: tender discovery and bid tooling, in plain terms",
-  "url": "https://bidfold-store.pages.dev/writing/bidfold-tender-discovery-and-bid-tooling-in-plain-terms/",
-  "excerpt": "Bidfold reads 13 public tender sources every morning and puts what is open in your regions on one desk, beside 30 calculators for the sums that decide whether to bid."
+  "url": "https://deskos.bidfold.workers.dev/calculators?ref=whop-blog-plain-terms",
+  "legacy_url": "https://bidfold-store.pages.dev/writing/bidfold-tender-discovery-and-bid-tooling-in-plain-terms/",
+  "excerpt": "Bidfold puts available open notices beside 30 formula-driven calculators. Only the tender desk has the public automatic feed; customs and DMC desks start with customer-logged signals. Calculators are estimates, not advice or a bid decision."
  }
 ]

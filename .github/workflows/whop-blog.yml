@@ -1,13 +1,10 @@
 name: whop-blog
 
-# Posts this venture's next blog article into its own Whop forum, once a day.
+# Posts Bidfold's next curated article into its own Whop forum, at most once per run.
+# The JSON uses current Worker links; legacy_url preserves prior rotation history. Correcting
+# local content does not update the old storefront or any already-published Whop post.
 #
-# Why a separate workflow: the press lanes of Bidfold, Tapstall, Coldread and Open Practice have
-# no Whop rail at all (only STPi, Proofhand and TightBucket ship one inside press/auto.py). This
-# is the smallest thing that makes the other four post to Whop too, without touching their press
-# engine.
-#
-# It soft-skips when WHOP_API_KEY is not set, so a venture that is not wired yet still runs green.
+# It soft-skips when WHOP_API_KEY is not set. Offline tests never call this workflow or post.
 
 on:
   schedule:

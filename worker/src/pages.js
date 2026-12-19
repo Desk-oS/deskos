@@ -106,7 +106,7 @@ export function landingPage(env) {
 <p><a class="btn small" href="/awards">See who won in your country</a> <a class="btn small alt" href="/compare">The full comparison</a></p>
 <h2 id="free">Free for anyone, no sign-up</h2><p class="muted">Take what helps. If Bidfold earns a place in your week, you will come back for the rest.</p><div class="grid">${free}</div>
 <h2 id="desks">Three desks</h2><div class="grid">${desks}</div>
-<h2 id="plans">When you want more than a tool</h2><p class="muted">Pro is self-serve. Bid Desk, the memo and the setup call are done by a person, inside the time we state.</p><div class="grid">${plans}</div>
+<h2 id="plans">When you want more than a tool</h2><p class="muted">Pro is self-serve. Bid Desk and Complete add memos, checks and calls done by a person, inside the time we state.</p><div class="grid">${plans}</div>
 <h2>What is real here</h2><div class="card small">
 <p><b>Calculators:</b> real formulas, shown next to each result. They are estimates; check your own rates and rules.</p>
 <p><b>Feeds:</b> only the tender desk has one: open notices from ${SOURCE_COUNT} public sources, each linked to its original page (<a href="/sources">the full list, and what is not covered yet</a>). The customs and safari desks have no automatic feed yet; you log your own items.</p>
@@ -151,7 +151,7 @@ export function deskPage(data, opts = {}) {
 <p class="muted">${esc(d.name)} · ${esc(data.unit.country_name)} · <span class="pill ${data.unit.plan && data.unit.plan !== "free" ? "ok" : ""}">${esc((PLANS[data.unit.plan] || PLANS.free).name)}</span></p></section>
 <div class="tabs" id="tabs"><button data-tab="signals" class="on">Signals</button>${d.feed ? `<button data-tab="awards">Awards</button>` : ""}<button data-tab="calcs">Calculators</button><button data-tab="profile">Assets and keywords</button><button data-tab="sources">Your sources and keys</button><button data-tab="ai">AI key</button><button data-tab="plan">Plan</button><button data-tab="files">Downloads</button></div>
 <section data-pane="signals"><div class="note small">${esc(d.feed_note)}</div>${d.feed ? `<div class="card" id="feed-prefs" style="margin-top:12px"></div>` : ""}<div id="signals-tools" class="row" style="margin:12px 0"></div><div id="signals"></div></section>
-${d.feed ? `<section data-pane="awards" class="hide"><div class="note small">Award Radar: who won World Bank-financed contracts, at what price, against how many bidders. Free desks see their own country for the last 30 days; Pro opens 18 countries, a full year, sector search, the price range of the evaluated bids and the subcontract radar.</div><div id="awards" style="margin-top:12px"></div></section>` : ""}
+${d.feed ? `<section data-pane="awards" class="hide"><div class="note small">Award Radar: who won World Bank-financed contracts, at what price, against how many bidders. Free desks see their own country for the last 30 days; Pro and above open 18 countries, a full year, sector search, the price range of the evaluated bids and the subcontract radar.</div><div id="awards" style="margin-top:12px"></div></section>` : ""}
 <section data-pane="calcs" class="hide"><p class="muted small">Yellow fields are inputs. Percentages as percentages (15 = 15%). Results are estimates.</p><div id="calcs" class="grid"></div></section>
 <section data-pane="profile" class="hide"><div class="card" id="profile"></div></section>
 <section data-pane="sources" class="hide"><div class="card" id="sources"></div></section>
@@ -160,7 +160,7 @@ ${d.feed ? `<section data-pane="awards" class="hide"><div class="note small">Awa
 <section data-pane="files" class="hide"><div class="card"><h3>Downloads</h3><ul>
 <li><a href="/files/Bidfold-${d.id}-workbook.xlsx">Excel workbook</a> (the same ten calculators, a signals log and an assets sheet)</li>
 <li><a href="/guides/${d.id}">Guide (web page)</a> · <a href="/guides/${d.id}.pdf">Guide (PDF)</a></li>
-${(data.pack || []).length ? `<li><b>Tender Readiness Pack</b> (included in Pro): ${data.pack.map((f) => `<a href="/os/${esc(data.unit.unit_id)}/pack/${esc(f)}">${esc(f)}</a>`).join(" · ")}</li>` : ""}</ul></div></section>`,
+${(data.pack || []).length ? `<li><b>Tender Readiness Pack</b> (included in Pro and above): ${data.pack.map((f) => `<a href="/os/${esc(data.unit.unit_id)}/pack/${esc(f)}">${esc(f)}</a>`).join(" · ")}</li>` : ""}</ul></div></section>`,
   { scripts: ["/static/desk.js"], data: { ...data, sample, providers: AI_PROVIDERS, plans: PLANS,
     regions: Object.entries(REGIONS).map(([id, r]) => [id, r.label]), sources: SOURCES.map((x) => [x.id, x.short, x.covers, Boolean(x.needs_key)]) }, noindex: true, nav: sample ? undefined : false });
 }
@@ -185,12 +185,12 @@ export function guidePage(deskId, env) {
 export function termsPage(env) {
   const contact = env.SUPPORT_EMAIL ? `<a href="mailto:${esc(env.SUPPORT_EMAIL)}">${esc(env.SUPPORT_EMAIL)}</a>` : "a reply to any Bidfold email";
   return layout("Terms and privacy · Bidfold", `<section class="hero"><h1>Terms and privacy</h1></section><div class="card">
-<h3>What Bidfold is</h3><p>A web desk with calculators, a signals list and optional AI scoring using your own key. Free desks cost nothing. Pro is a monthly subscription sold through Whop. Bid Desk, Bid Check, the Bid / No-Bid Memo and Desk Setup are services delivered by a person within the times stated on the home page; the Tender Readiness Pack is a set of files delivered at once.</p>
+<h3>What Bidfold is</h3><p>A web desk with calculators, a signals list and optional AI scoring using your own key. Free desks cost nothing. Pro, Bid Desk and Complete are monthly subscriptions sold through Whop. Bid Desk and Complete include services delivered by a person within the times stated on the package page; the Tender Readiness Pack is a set of files delivered through your authenticated desk.</p>
 <h3>Services</h3><p>Memos, Bid Checks and reports are written opinions to help you decide. They are not legal, procurement or financial advice, and the decision to bid stays yours. Each service states its promise (for example, a refund if a memo is late); we keep it.</p>
 <h3>What it is not</h3><p>The calculators give estimates and are not legal, tax, customs or financial advice. Feed items come from public tender sources (listed at /sources); check the original notice before acting. AI scores come from the model you choose and can be wrong.</p>
 <h3>Payments</h3><p>Payments, renewals, cancellations and refunds go through Whop. If something is wrong, contact us first and we will sort it out.</p>
 <h3>The Monday tender email</h3><p>Sent only after you confirm by clicking the link we email you. One email a week at most, only when your country has open notices, each with a one-click way to leave.</p>
-<h3>Your data</h3><p>We store your firm name, email, country, the signals in your desk, your assets and keywords, and your AI key if you add one (encrypted). We use your email for your desk link and desk emails. We do not sell data. Ask for deletion and we delete your desk and everything in it.</p>
+<h3>Your data</h3><p>We store your firm name, email, country, the signals in your desk, your assets and keywords, and your AI key if you add one (encrypted). We use your email for your desk link and desk emails. We do not sell data. Ask for deletion and we delete your desk, its signals, feed/source choices and saved source keys. Purchase, delivery, webhook-replay, Whop-identity and payment-reversal records are retained for accounting, dispute handling and payment security; membership-access settings tied to the deleted desk are removed.</p>
 <h3>Outreach</h3><p>Bidfold sends at most one introduction email to businesses listed publicly on OpenStreetMap, with a one-click unsubscribe. Unsubscribed addresses are never emailed again.</p>
 <h3>Contact</h3><p>${contact}${env.POSTAL_ADDRESS ? ` · ${esc(env.POSTAL_ADDRESS)}` : ""}</p></div>`);
 }
@@ -293,10 +293,15 @@ export function orderPage(order, token, deliverables, packNames) {
   let intake = "";
   if (p.intake && !closed) {
     const saved = (() => { try { return JSON.parse(order.intake || "{}"); } catch { return {}; } })();
-    intake = `<form class="card" data-post="/order/${esc(order.order_id)}/intake" style="max-width:720px"><h3>${order.intake ? "Your intake (you can update it)" : "One short form and we start"}</h3>
+    const fields = INTAKE[p.intake] || [];
+    if (!fields.length) {
+      intake = `<div class="card"><h3>Intake unavailable</h3><p>This form is not configured yet. Please reply to your purchase email so the Bidfold team can help.</p></div>`;
+    } else {
+      intake = `<form class="card" data-post="/order/${esc(order.order_id)}/intake" style="max-width:720px"><h3>${order.intake ? "Your intake (you can update it)" : "One short form and we start"}</h3>
 <input type="hidden" name="t" value="${esc(token)}">
-${INTAKE[p.intake].map((f) => `<label for="i-${f.k}">${esc(f.label)}${f.req ? " *" : ""}</label>${f.area ? `<textarea id="i-${f.k}" name="${f.k}" maxlength="2000" placeholder="${esc(f.hint || "")}">${esc(saved[f.k] || "")}</textarea>` : `<input id="i-${f.k}" name="${f.k}" maxlength="300" value="${esc(saved[f.k] || "")}" placeholder="${esc(f.hint || "")}">`}`).join("")}
+${fields.map((f) => `<label for="i-${f.k}">${esc(f.label)}${f.req ? " *" : ""}</label>${f.area ? `<textarea id="i-${f.k}" name="${f.k}" maxlength="2000" placeholder="${esc(f.hint || "")}">${esc(saved[f.k] || "")}</textarea>` : `<input id="i-${f.k}" name="${f.k}" maxlength="300" value="${esc(saved[f.k] || "")}" placeholder="${esc(f.hint || "")}">`}`).join("")}
 <button class="btn" type="submit" style="margin-top:12px">${order.intake ? "Update" : "Send"}</button><div data-msg style="margin-top:12px"></div></form>`;
+    }
   }
   const files = p.kind === "download" && !closed
     ? `<div class="card"><h3>Your files</h3><ul>${packNames.map((n) => `<li><a href="/order/${esc(order.order_id)}/file/${encodeURIComponent(n)}?t=${esc(token)}">${esc(n)}</a></li>`).join("")}</ul><p class="small muted">Keep this page's link: it is yours. Start with the compliance matrix the day you open a tender.</p></div>`
@@ -328,7 +333,7 @@ const COMPARE_ROWS = [
   ["Monthly win/loss report", [0, 0, 1, 1]],
   ["Onboarding call and priority answers", [0, 0, 1, 1]],
   ["We wire one extra tender portal for you", [0, 0, 0, 1]],
-  ["Quarterly strategy call and a direct line", [0, 0, 0, 1]],
+  ["Quarterly strategy call arranged by email", [0, 0, 0, 1]],
 ];
 function cell(v) {
   if (v === 1) return `<span class="pill ok">included</span>`;
@@ -345,9 +350,9 @@ export function plansPage(env) {
 <div class="grid">${cards}</div>
 <h2>Side by side</h2><div class="card" style="overflow-x:auto"><table class="compare">${head}${rows}</table></div>
 <h2>How payment works</h2><div class="card small">
-<p>Checkout is Whop, in US dollars, monthly. Use the same email as your desk: the desk upgrades itself the moment the payment confirms. Cancel in Whop at any time and you drop back to the free desk at the end of the month you paid for.</p>
+<p>Checkout is Whop, in US dollars, monthly. Use the same email as your desk: paid access follows verified Whop payment and membership events. Cancelling at period end keeps access until the paid period ends; cancelling a past-due membership ends access immediately. Other cancellations and expiry follow Whop’s authoritative membership state.</p>
 <p>No card is needed for the free desk, the calculators, the tender pages or the Monday email. Every price here is the price: no setup fee, no per-seat maths, no annual lock-in.</p>
-<p>Questions before you pay? Reply to any Bidfold email and a person answers. ${esc(BRAND.company)}, ${esc(BRAND.address)}.</p></div>`, { description: "Bidfold packages: free desk, Pro at $49, Bid Desk at $190 and Complete at $399 a month, with the all-in-one package covering every feature.", nav: true });
+<p>Questions before you pay? Reply to any Bidfold email and a person answers. ${esc(BRAND.company)}, ${esc(BRAND.address)}.</p></div>`, { description: "Bidfold packages: free desk, Pro at $49, Bid Desk at $190 and Complete at $399 a month, with Complete covering every software feature and human services arranged by email.", nav: true });
 }
 
 // ---------------------------------------------------------------- /free: every free thing in one place

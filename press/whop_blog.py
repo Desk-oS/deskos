@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""Post this venture's next blog article into its own Whop forum.
+"""Post Bidfold's next curated article into its own Whop forum.
 
-Why this exists: STPi, Proofhand and TightBucket all run a full press engine that publishes to
-Whop every day. Bidfold, Tapstall, Coldread and Open Practice never did - their lanes have no
-Whop rail at all, so their storefronts have been silent since they were created. This is the
-smallest thing that makes those four post too: one article a day, taken from the venture's own
-blog (the same article that is on <venture>.whop.site/blog.html), posted to the venture's own
-forum with its own company key.
+The local JSON is the content source; its excerpts and current Worker links must agree. A
+`legacy_url` is retained only so articles posted from the old storefront are not posted again
+after their links are corrected. This script does not update the legacy storefront itself.
 
 Rules it follows:
-  * one post per day, rotated through press/whop-blog.json, never the same article twice
-    (press/whop-blog-state.json remembers what has gone out);
+  * at most one post per run, taking the first article not already in press/whop-blog-state.json;
+    current and legacy URL variants are recognized, and an exhausted list skips instead of reposting;
   * the company key is the only key used - it is the only one that can write (app keys get
     403 / "missing forum:post:create");
   * no secret, no post: a missing WHOP_API_KEY soft-skips with exit 0, it never turns a run red
@@ -39,6 +36,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from urllib.parse import urlsplit, urlunsplit
 from pathlib import Path
 
 API = "https://api.whop.com/api/v1"
@@ -88,6 +86,22 @@ def fetch_article(url: str) -> str:
     except Exception as e:  # noqa: BLE001
         log("fetch_failed", url=url, err=str(e)[:160])
         return ""
+
+
+def url_key(value: str) -> str:
+    """Normalize only URL spelling, not the query that distinguishes curated destinations."""
+    value = (value or "").strip()
+    if not value:
+        return ""
+    parts = urlsplit(value)
+    path = parts.path.rstrip("/") or "/"
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, parts.query, ""))
+
+
+def was_posted(item: dict, posted: list[str]) -> bool:
+    """Recognize current/legacy URLs despite case, fragment, or trailing-slash differences."""
+    history = {url_key(url) for url in posted}
+    return any(key and key in history for key in (url_key(item.get("url", "")), url_key(item.get("legacy_url", ""))))
 
 
 def body_for(item: dict) -> str:
@@ -156,7 +170,10 @@ def main() -> int:
         log("skip_no_articles", file=str(blog))
         return 0
 
-    todo = [i for i in items if i["url"] not in posted] or items
+    todo = [i for i in items if not was_posted(i, posted)]
+    if not todo:
+        log("skip_all_posted", articles=len(items), remembered=len(posted))
+        return 0
     item = todo[0]
     text = body_for(item)
     if not text:

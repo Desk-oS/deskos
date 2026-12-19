@@ -13,7 +13,7 @@ Rules kept throughout:
   * no jurisdiction-specific rates are asserted. Duty, VAT, levies and retention are inputs, since
     they differ by country and by notice.
 
-    python3 bidfold_calculators.py            # write the workbook into out/
+    python3 products/tools/bidfold_calculators.py   # write into products/calculators/
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-OUT = Path("/home/user/whop-work/out")
+OUT = Path(__file__).resolve().parents[1] / "calculators"
 ACCENT = "1D4E89"
 INK = "17130F"
 IN_FILL = PatternFill("solid", fgColor="FFF3C4")     # yellow = you type here

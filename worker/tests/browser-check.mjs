@@ -17,6 +17,9 @@ const env = makeEnv({ PUBLIC_URL: "http://127.0.0.1:8789" });
 const sent = armMail(env);
 globalThis.fetch = mockFetch([
   ["https://search.worldbank.org/", () => wbPayload()],
+  ["https://portal.example.gov/", () => ({ releases: [
+    { ocid: "browser-ocds-1", country: "KE", tender: { title: "Browser compatible feed notice", buyer: { name: "Browser Ministry" }, tenderPeriod: { endDate: new Date(Date.now() + 10 * 864e5).toISOString() } } },
+  ] })],
   ["https://generativelanguage.googleapis.com/", (u, init) => {
     const ids = [...JSON.parse(init.body).contents[0].parts[0].text.matchAll(/"id":\s*(\d+)/g)].map((m) => Number(m[1]));
     return { candidates: [{ content: { parts: [{ text: JSON.stringify(ids.map((id) => ({ id, score: 72, why: "Matches water ESIA work", next_step: "Send an EOI" }))) }] } }] };
@@ -39,10 +42,10 @@ await new Promise((ok) => server.listen(8789, "127.0.0.1", ok));
 const problems = [];
 const shot = async (name) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, name + ".png"), fullPage: true }); };
 // page.waitForFunction polls with new Function(), which the strict CSP (script-src 'self') refuses; poll with evaluate instead.
-async function until(fn, _arg, opts = {}) {
+async function until(fn, arg, opts = {}) {
   const end = Date.now() + (opts.timeout || 5000);
   for (;;) {
-    if (await page.evaluate(fn).catch(() => false)) return;
+    if (await page.evaluate(fn, arg).catch(() => false)) return;
     if (Date.now() > end) throw new Error("timed out waiting for " + fn.toString().slice(0, 120));
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -50,8 +53,15 @@ async function until(fn, _arg, opts = {}) {
 const check = (cond, msg) => { if (!cond) problems.push(msg); console.log((cond ? "  ok  " : "  FAIL ") + msg); };
 const browser = await chromium.launch();
 const page = await browser.newPage();
+let expectFeedDenial = false;
 page.on("pageerror", (e) => problems.push("page error: " + e.message));
-page.on("console", (m) => { if (m.type() === "error") problems.push("console error: " + m.text()); });
+page.on("console", (m) => {
+  if (m.type() !== "error") return;
+  // Chromium logs the intentional Pro -> Complete 402 as a resource error; the response itself
+  // is asserted below. No other console error is excused.
+  if (expectFeedDenial && m.text().includes("status of 402")) return;
+  problems.push("console error: " + m.text());
+});
 page.on("dialog", (d) => d.accept());
 if (process.env.DEBUG_NET) page.on("response", async (r) => { if (r.url().includes("/api/")) console.log("NET", r.status(), r.url(), (await r.text().catch(() => "")).slice(0, 200)); });
 const B = "http://127.0.0.1:8789";
@@ -113,7 +123,9 @@ try {
   check(true, "scores from the provider shown");
   await shot("2-desk-signals");
   await page.click("button[data-tab=plan]");
-  check((await page.textContent("#plan")).includes("Bid / No-Bid Memo"), "desk plan tab lists the services");
+  const planText = await page.textContent("#plan");
+  check(planText.includes("Four packages") && planText.includes("Bid Desk") && planText.includes("Complete"), "desk plan tab lists the current packages");
+  check(!/\$29 once|\$39 once|\$9 once/.test(planText), "legacy one-offs are not offered as new sales");
 
   // region choice on the free desk: one region (radio), saved through the desk API
   await page.click("button[data-tab=signals]");
@@ -121,6 +133,47 @@ try {
   await page.click('#feed-prefs button:text-is("Save and fetch")');
   await until(() => document.querySelector(".toast") && /Saved/.test(document.querySelector(".toast").textContent), null, { timeout: 5000 });
   check(await page.isChecked('#feed-prefs input[value="EUROPE"]') && !(await page.isChecked('#feed-prefs input[value="AFRICA"]')), "free desk switches its one region");
+
+  // Complete-only compatible feed: real browser controls, with the portal mocked server-side.
+  {
+    const unitId = new URL(link).pathname.split("/")[2];
+    const deskPath = new URL(link).pathname;
+    const feedUrl = "https://portal.example.gov/api/releases";
+    const feedCard = () => page.locator("#sources > .card").filter({ hasText: "Your own portal (OCDS or JSON)" });
+    const openSources = async () => {
+      await page.goto(B + deskPath);
+      await page.click("button[data-tab=sources]");
+      await feedCard().locator('input[placeholder^="https://"]').fill(feedUrl);
+    };
+    await env.DB.prepare("UPDATE units SET plan = 'pro' WHERE unit_id = ?").bind(unitId).run();
+    await openSources();
+    const deniedResponse = page.waitForResponse((r) => r.url().includes("/api/source_key_save") && r.request().method() === "POST");
+    expectFeedDenial = true;
+    await feedCard().locator('button:text-is("Save")').click();
+    check((await deniedResponse).status() === 402, "Pro browser save is denied for the Complete feed");
+    await until(() => document.querySelector(".toast") && document.querySelector(".toast").textContent.includes("Complete"));
+    expectFeedDenial = false;
+    check(env.DB.one("SELECT COUNT(*) AS n FROM unit_source_keys WHERE unit_id = ?", unitId).n === 0, "denied browser save stores no feed");
+
+    await env.DB.prepare("UPDATE units SET plan = 'complete' WHERE unit_id = ?").bind(unitId).run();
+    await openSources();
+    const saveResponse = page.waitForResponse((r) => r.url().includes("/api/source_key_save") && r.request().method() === "POST");
+    await feedCard().locator('button:text-is("Save")').click();
+    check((await saveResponse).status() === 200, "Complete browser saves a keyless compatible feed");
+    await until(() => document.getElementById("signals").textContent.includes("Browser compatible feed notice"));
+    check(env.DB.one("SELECT key_sealed FROM unit_source_keys WHERE unit_id = ? AND source = 'ocds'", unitId).key_sealed === "", "keyless browser feed has no sealed key");
+    check(env.DB.one("SELECT n FROM meter WHERE k = ?", `byok:${unitId}`).n === 1, "browser save records the feed meter");
+    check(await feedCard().locator('button:text-is("Test")').isVisible(), "keyless saved feed exposes Test in the browser");
+    await feedCard().locator('button:text-is("Test")').click();
+    await until(() => document.getElementById("sources").textContent.includes("Works: 1 notices"));
+    check(true, "keyless browser feed test reports the mocked notice count");
+    await feedCard().locator('button:text-is("Fetch now")').click();
+    await until(() => document.getElementById("sources").textContent.includes("Fetched: 0 new notices."));
+    check(true, "browser fetch shows the idempotent per-source result");
+    await feedCard().locator('button:text-is("Remove")').click();
+    await until(() => document.querySelector("#sources > .card button") && !document.getElementById("sources").textContent.includes("Works:"));
+    check(env.DB.one("SELECT COUNT(*) AS n FROM unit_source_keys WHERE unit_id = ? AND source = 'ocds'", unitId).n === 0, "browser remove deletes the saved feed");
+  }
 
   // public tender page + the Monday email form (real browser submit)
   await page.goto(B + "/tenders/ke");
@@ -169,6 +222,31 @@ try {
   await page.click("button[data-tab=desks]");
   await until(() => document.getElementById("pane").textContent.includes("Browser Test Engineering"), null, { timeout: 5000 });
   check(true, "console lists the new desk");
+  const mailBeforeOwnerCreate = sent.length;
+  await page.fill("#u-firm", "Owner Browser Create");
+  await page.fill("#u-email", "owner-browser@test.example");
+  await page.selectOption("#u-desk", "customs_ip");
+  await page.selectOption("#u-cc", "ZA");
+  await page.fill("#u-city", "Johannesburg");
+  await page.fill("#u-assets", "General-use supply and delivery");
+  await page.fill("#u-keywords", "supply, delivery");
+  await page.uncheck("#u-send");
+  await page.click("button:text-is(\"Create\")");
+  await until(() => document.getElementById("pane").textContent.includes("Created. Link:"), null, { timeout: 5000 });
+  const createdLink = page.locator("#pane .ok-box a[href*='/os/']").first();
+  check(await createdLink.isVisible(), "owner creation keeps the private link visible after refresh");
+  const createdHref = await createdLink.getAttribute("href");
+  const createdId = (createdHref.match(/\/os\/([a-z]+-[a-z0-9]{10})/) || [])[1];
+  check(Boolean(createdId), "owner creation returns a desk link");
+  const createdRow = env.DB.one("SELECT * FROM units WHERE unit_id = ?", createdId);
+  check(createdRow && createdRow.city === "Johannesburg" && createdRow.assets === "General-use supply and delivery" && createdRow.keywords === "supply, delivery", "owner creation stores the supplied profile");
+  check(sent.length === mailBeforeOwnerCreate, "owner creation respects the email opt-out");
+  await page.selectOption(`#u-plan-${createdId}`, "bid_desk");
+  const planSaved = page.waitForResponse((response) => response.url().includes("/api/units/update") && response.request().method() === "POST");
+  await page.locator(`tr:has(#u-plan-${createdId}) button:text-is("Save plan")`).click();
+  check((await planSaved).status() === 200, "owner plan update succeeds");
+  await until((id) => document.querySelector(`#u-plan-${id}`) && document.querySelector(`#u-plan-${id}`).value === "bid_desk" && document.getElementById("pane").textContent.includes("Owner Browser Create"), createdId, { timeout: 5000 });
+  check(env.DB.one("SELECT plan FROM units WHERE unit_id = ?", createdId).plan === "bid_desk", "owner plan selector saves the selected tier");
   await shot("3-console-desks");
   for (const t of ["leads", "orders", "mail", "posting", "setup"]) {
     await page.click(`button[data-tab=${t}]`);

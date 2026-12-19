@@ -26,13 +26,13 @@ export function guideBlocks(deskId, env = {}) {
   if (d.feed) {
     b.push({ li: `Sources: ${LIVE_SOURCES.map((x) => x.name).join("; ")}. The full list, what each covers and what is not covered yet: /sources.` });
     b.push({ li: "Each notice shows its source and links to the original notice page, with the buyer, the deadline and the documents." });
-    b.push({ li: "Choose regions at the top of the Signals tab. The free desk follows one region, your own country first; Pro follows as many regions as you like and lets you untick sources you do not need. \"Multi-country and global\" is for programmes that cover several countries." });
-    b.push({ li: `New notices arrive once a day: up to ${FEED.free.per_day} a day on the free desk and ${FEED.pro.per_day} on Pro, newest first. Notices whose deadline has passed and contract awards are never added.` });
-    b.push({ li: "On Pro, put keywords in Assets and keywords (for example: solar, water, ESIA, supervision) and only notices that mention one of them are added." });
+    b.push({ li: "Choose regions at the top of the Signals tab. The free desk follows one region, your own country first; Pro and above follow as many regions as you like and let you untick sources you do not need. \"Multi-country and global\" is for programmes that cover several countries." });
+    b.push({ li: `New notices arrive once a day: ${Object.values(PLANS).map((p) => `${FEED[p.id].per_day} on ${p.name}`).join(", ")}, newest first. Notices whose deadline has passed and contract awards are never added.` });
+    b.push({ li: "On Pro and above, put keywords in Assets and keywords (for example: solar, water, ESIA, supervision) and only notices that mention one of them are added." });
     b.push({ li: "Some sources publish in their own language (SECOP II in Colombia is in Spanish; TED titles are in English)." });
   }
   b.push({ li: "Add your own signals with \"Add a signal\": a title, the organisation, a deadline, a link and notes." });
-  b.push({ li: `Free desks keep up to ${SIGNAL_LIMIT.free} signals; Pro keeps up to ${SIGNAL_LIMIT.pro}. The oldest feed items are removed first; items you added yourself are never removed automatically.` });
+  b.push({ li: `Signal storage: ${Object.values(PLANS).map((p) => `${SIGNAL_LIMIT[p.id]} on ${p.name}`).join(", ")}. The oldest feed items are removed first; items you added yourself are never removed automatically.` });
 
   b.push({ h: "4. AI scoring with your own key" });
   b.push({ p: "Bidfold does not pay for or supply an AI model. If you add your own key, Bidfold sends the title, organisation, country, type, deadline and your notes of up to ten unscored signals, plus your assets and keywords, to your provider and saves the score (0 to 100), a short reason and a next step it returns. Without a key nothing is scored." });
@@ -42,12 +42,12 @@ export function guideBlocks(deskId, env = {}) {
 
   b.push({ h: "5. Plans and services" });
   for (const p of Object.values(PLANS)) b.push({ li: `${p.name} (${p.price}): ${p.features.join("; ")}.` });
-  for (const p of Object.values(PRODUCTS).filter((x) => x.id !== "pro")) b.push({ li: `${p.name} (${p.price}): ${p.gets.join("; ")}. When: ${p.when}` });
-  b.push({ p: "Pro is bought on Whop. Use the same email address as your desk so it upgrades automatically; Bidfold also emails you a licence key you can paste in the Plan tab. If Pro checkout is not open yet, the Plan tab says so." });
+  for (const p of Object.values(PRODUCTS).filter((x) => x.sell === false && x.id !== "free")) b.push({ li: `${p.name}: no longer sold separately. Existing paid orders and their private order links still work.` });
+  b.push({ p: "Paid packages are bought on Whop. Use the same email address as your desk so they upgrade automatically. Pro emails a licence key; Bid Desk and Complete send a private order and intake link. If checkout is not open yet, the Plan tab says so." });
 
   b.push({ h: "6. Your data" });
   b.push({ li: "Bidfold stores your firm name, email, country, the signals in your desk, your assets and keywords, and (if you add one) your AI key, encrypted." });
-  b.push({ li: "Ask for deletion at any time and your desk and everything in it is deleted." });
+  b.push({ li: "Ask for deletion at any time. Bidfold deletes your desk, its signals, feed/source choices and saved source keys. Purchase, delivery, webhook-replay, Whop-identity and payment-reversal records are retained for accounting, dispute handling and payment security; membership-access settings tied to the deleted desk are removed." });
 
   b.push({ h: "7. Help" });
   b.push({ p: `Questions or problems: ${support}.` });

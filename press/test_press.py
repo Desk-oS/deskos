@@ -4,12 +4,14 @@ import io
 import json
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import press as p  # noqa: E402
+import whop_blog as wb  # noqa: E402
 
 TODAY = p.hv.today()
 FUT = (dt.date.fromisoformat(TODAY) + dt.timedelta(days=9)).isoformat()
@@ -414,4 +416,58 @@ class Media(unittest.TestCase):
             m = p.media({"id": "x", "headline": "H", "body": "B", "title": "T"}, "square")
         self.assertEqual((m["src"], m["url"]), ("fallback", f"{p.SITE}/press/card-square.png"))
         self.assertTrue(m["png"].startswith(b"\x89PNG"))
+
+
+class WhopBlogContent(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.items = json.loads((Path(__file__).resolve().parent / "whop-blog.json").read_text())
+
+    def test_current_links_are_unique_and_legacy_copy_is_not_resurrected(self):
+        urls = [item["url"] for item in self.items]
+        self.assertEqual(len(urls), len(set(urls)), "URL is the rotation key")
+        self.assertTrue(all(url.startswith("https://deskos.bidfold.workers.dev/") for url in urls))
+        text = json.dumps(self.items)
+        for stale in ("Pro is $19", "Bid Desk is $69", "$1,000/mo", "produces a written bid/no-bid decision", "direct WhatsApp line"):
+            self.assertNotIn(stale, text)
+
+    def test_post_body_uses_the_reviewed_excerpt_without_fetching_the_legacy_page(self):
+        item = self.items[0]
+        with mock.patch.object(wb, "fetch_article", side_effect=AssertionError("unexpected network fetch")):
+            body = wb.body_for(item)
+        self.assertIn(item["excerpt"], body)
+        self.assertIn(item["url"], body)
+        self.assertNotIn(item["legacy_url"], body)
+
+    def test_existing_legacy_post_history_is_recognized_after_link_correction(self):
+        item = self.items[0]
+        self.assertTrue(wb.was_posted(item, [item["legacy_url"]]))
+        self.assertTrue(wb.was_posted(item, [item["legacy_url"].rstrip("/")]))
+        self.assertTrue(wb.was_posted(item, [item["url"]]))
+        variant = item["url"].replace("/plans?", "/plans/?") + "#read"
+        self.assertTrue(wb.was_posted(item, [variant]))
+        self.assertFalse(wb.was_posted(item, [item["url"].replace("whop-blog-write", "another-ref")]),
+                         "different campaign queries are different destinations")
+        self.assertFalse(wb.was_posted(item, ["https://example.test/another-article"]))
+
+    def test_the_real_legacy_state_marks_every_configured_article_as_posted(self):
+        state = json.loads((Path(__file__).resolve().parent / "whop-blog-state.json").read_text())
+        self.assertTrue(all(wb.was_posted(item, state["posted"]) for item in self.items))
+
+    def test_an_exhausted_rotation_skips_instead_of_replaying_the_first_article(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            blog = Path(tmp) / "blog.json"
+            state = Path(tmp) / "state.json"
+            blog.write_text(json.dumps(self.items))
+            original = (Path(__file__).resolve().parent / "whop-blog-state.json").read_text()
+            state.write_text(original)
+            env = {"WHOP_API_KEY": "offline-test", "WHOP_COMPANY_ID": "biz_offline",
+                   "WHOP_PUBLIC_EXP_ID": "exp_offline", "WHOP_BLOG_FILE": str(blog),
+                   "WHOP_BLOG_STATE": str(state)}
+            with mock.patch.dict(os.environ, env, clear=True), \
+                 mock.patch.object(wb, "body_for", side_effect=AssertionError("must not build a replay")), \
+                 mock.patch.object(wb, "post", side_effect=AssertionError("must not post a replay")), \
+                 mock.patch("sys.stdout", new=io.StringIO()):
+                self.assertEqual(wb.main(), 0)
+            self.assertEqual(state.read_text(), original, "a skip does not rewrite history")
 

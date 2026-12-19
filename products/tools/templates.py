@@ -11,7 +11,7 @@ Deliberate choices:
   * the CV template marks the rows funders commonly ask for and says in a note that the buyer
     must delete any row their notice does not require.
 
-    python3 templates.py            # write into deliverables/templates/
+    python3 products/tools/templates.py   # write into products/templates/
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
-OUT = Path("/home/user/whop-work/deliverables/templates")
+OUT = Path(__file__).resolve().parents[1] / "templates"
 HDR = PatternFill("solid", fgColor="1D4E89")
 HDR_TXT = Font(color="FFFFFF", bold=True, size=10, name="Calibri")
 NOTE = Font(italic=True, size=9, color="6B6257", name="Calibri")

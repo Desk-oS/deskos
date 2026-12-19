@@ -55,14 +55,18 @@ test("four packages, priced to match the live Whop catalog, with one all-in-one"
   assert.deepEqual([PRODUCTS.pro.usd, PRODUCTS.bid_desk.usd, PRODUCTS.complete.usd], [49, 190, 399]);
   assert.equal(ALL_IN_ONE, "Bidfold Complete");
   assert.deepEqual(SELLABLE, ["pro", "bid_desk", "complete"], "the free desk is a sign-up, not a checkout");
-  // every feature opens at its own package or above, never below it
-  for (const [need, plan] of [["readiness_pack", "pro"], ["memo_month", "bid_desk"], ["memos_six", "complete"], ["source_onboarding", "complete"]]) {
+  // Every feature opens at its own package or above, never below it. Human services are
+  // operator-fulfilled entitlements, not claims of an automated monthly report quota.
+  for (const [need, plan] of [["readiness_pack", "pro"], ["human_bid_desk_service", "bid_desk"], ["human_complete_service", "complete"], ["byok_sources", "pro"]]) {
     assert.ok(can(plan, need), need);
     assert.ok(!can("free", need), need + " is not free");
   }
   assert.ok(!can("free", "readiness_pack"));
-  assert.ok(can("complete", "readiness_pack") && can("complete", "memo_month") && can("complete", "source_onboarding"));
+  assert.ok(can("complete", "readiness_pack") && can("complete", "human_bid_desk_service") && can("complete", "human_complete_service"));
   assert.ok(atLeast("complete", "bid_desk") && !atLeast("pro", "bid_desk"));
+  assert.equal(can("pro", "not_a_real_entitlement"), false, "unknown features fail closed");
+  assert.equal(can("not_a_real_plan", "readiness_pack"), false, "unknown plans fail closed");
+  assert.equal(atLeast("pro", "not_a_real_plan"), false, "unknown required ranks fail closed");
 });
 
 test("/calculators shows all 30 working calculators, grouped by desk, with no login", async () => {
@@ -143,6 +147,36 @@ test("BYOK is gated by package: the free desk is told, not silently refused", as
   const r = await deskPost(unit, cookie, "source_key_save", { source: "sam", key: "SAM-abcdefghijklmnopqrstuvwxyz-123456" });
   assert.equal(r.status, 402);
   assert.match((await r.json()).error, /Bidfold Pro/);
+});
+
+test("the custom OCDS route requires Complete and supports a keyless compatible feed", async () => {
+  const pro = await createUnit(env, { firm_name: "Pro Feed", email: "pro-feed@example.test", desk: "tender_esg", country_code: "KE" });
+  await env.DB.prepare("UPDATE units SET plan = 'pro' WHERE unit_id = ?").bind(pro.unit_id).run();
+  const proDesk = await openDesk(pro);
+  const denied = await deskPost(pro, proDesk.cookie, "source_key_save", { source: "ocds", key: "", extra: "https://portal.example.gov/api/releases" });
+  assert.equal(denied.status, 402);
+  assert.match((await denied.json()).error, /Bidfold Complete/);
+  assert.equal(env.DB.one("SELECT COUNT(*) AS n FROM unit_source_keys WHERE unit_id = ?", pro.unit_id).n, 0);
+
+  const complete = await createUnit(env, { firm_name: "Complete Feed", email: "complete-feed@example.test", desk: "tender_esg", country_code: "KE" });
+  await env.DB.prepare("UPDATE units SET plan = 'complete' WHERE unit_id = ?").bind(complete.unit_id).run();
+  const desk = await openDesk(complete);
+  const saved = await deskPost(complete, desk.cookie, "source_key_save", { source: "ocds", key: "", extra: "https://portal.example.gov/api/releases" });
+  assert.equal(saved.status, 200);
+  const savedBody = await saved.json();
+  assert.equal(savedBody.added.ocds.added, 1);
+  assert.equal(savedBody.byok[0].saved, false, "a keyless public feed is still a saved feed");
+  assert.equal(env.DB.one("SELECT n FROM meter WHERE k = ?", `byok:${complete.unit_id}`).n, 1, "save records the feed fetch in the real meter schema");
+  const tested = await deskPost(complete, desk.cookie, "source_key_test", { source: "ocds" });
+  assert.equal(tested.status, 200);
+  assert.equal((await tested.json()).test.found, 1);
+  const fetched = await deskPost(complete, desk.cookie, "source_key_fetch", {});
+  assert.equal(fetched.status, 200);
+  assert.equal((await fetched.json()).ocds.added, 0, "the same notice is idempotent");
+  assert.equal(env.DB.one("SELECT n FROM meter WHERE k = ?", `byok:${complete.unit_id}`).n, 2, "explicit fetch increments the same daily meter");
+  const removed = await deskPost(complete, desk.cookie, "source_key_remove", { source: "ocds" });
+  assert.equal(removed.status, 200);
+  assert.equal(env.DB.one("SELECT COUNT(*) AS n FROM unit_source_keys WHERE unit_id = ?", complete.unit_id).n, 0);
 });
 
 test("SAM.gov and an OCDS portal map to notices honestly", async () => {

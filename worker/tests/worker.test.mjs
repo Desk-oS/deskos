@@ -113,7 +113,9 @@ test("served browser scripts parse", async () => {
 test("every desk has a working guide, guide PDF, sample and workbook link", async () => {
   for (const desk of Object.keys(DESKS)) {
     for (const p of [`/guides/${desk}`, `/guides/${desk}.pdf`, `/sample/${desk}`]) assert.equal((await call(p)).status, 200, p);
-    assert.match(await (await call(`/guides/${desk}`)).text(), new RegExp(`/files/Bidfold-${desk}-workbook\\.xlsx`));
+    const guide = await (await call(`/guides/${desk}`)).text();
+    assert.match(guide, new RegExp(`/files/Bidfold-${desk}-workbook\\.xlsx`));
+    assert.doesNotMatch(guide, /\$19 a month|\$69 a month|\$29 once|\$39 once|\$9 once/, "guides do not resurrect legacy prices");
     assert.ok(fs.existsSync(new URL(`../assets/files/Bidfold-${desk}-workbook.xlsx`, import.meta.url)), desk + " workbook file");
   }
   assert.equal((await call("/guides/nope")).status, 404);
@@ -568,6 +570,9 @@ test("daily cycle: one feed request per region, Pro scoring on the buyer's key, 
   await createUnit(env, { firm_name: "Bravo Co", email: "b@b.test", desk: "tender_esg", country_code: "CO" });
   env.DB.db.exec("DELETE FROM feed_cache");
   env.DB.db.exec(`UPDATE units SET plan = 'pro', licence_expires = '${new Date(Date.now() - 1000).toISOString()}' WHERE email = 'b@b.test'`);
+  env.DB.db.exec(`INSERT INTO webhooks (webhook_id, unit_id, event, processed_at) VALUES ('msg-old-retention', '', 'payment.succeeded', '2020-01-01T00:00:00.000Z');
+    INSERT INTO settings (k, v, updated_at) VALUES ('webhook_payment:pay-old-retention', '{"status":"done"}', '2020-01-01T00:00:00.000Z');
+    INSERT INTO settings (k, v, updated_at) VALUES ('webhook_claim:msg-abandoned-claim', '{"token":"abandoned"}', '2020-01-01T00:00:00.000Z');`);
   const f = mockFetch(defaultRoutes([["https://overpass-api.de/", () => overpass]]));
   const out = await dailyCycle(env, { fetch: f });
   assert.equal(f.calls.filter((c) => c.url.includes("worldbank")).length, 2); // AFRICA + LATAM
@@ -580,7 +585,10 @@ test("daily cycle: one feed request per region, Pro scoring on the buyer's key, 
   assert.ok(f.calls.length < 50, "stays inside the 50-subrequest limit");
   assert.equal(out.outreach.reason, "AUTO_OUTREACH is off");
   assert.ok(env.DB.one("SELECT v FROM settings WHERE k = 'last_cycle'"));
-  assert.deepEqual(Object.keys(out.pruned).sort(), ["audit", "feed_cache", "meter", "outbox", "outbox_bodies", "webhooks"]);
+  assert.deepEqual(Object.keys(out.pruned).sort(), ["audit", "feed_cache", "meter", "outbox", "outbox_bodies", "webhook_claims"]);
+  assert.equal(env.DB.one("SELECT COUNT(*) AS n FROM webhooks WHERE webhook_id = 'msg-old-retention'").n, 1, "daily cleanup retains replay IDs");
+  assert.equal(env.DB.one("SELECT COUNT(*) AS n FROM settings WHERE k = 'webhook_payment:pay-old-retention'").n, 1, "daily cleanup retains completed payment idempotency markers");
+  assert.equal(env.DB.one("SELECT COUNT(*) AS n FROM settings WHERE k = 'webhook_claim:msg-abandoned-claim'").n, 0, "only abandoned incomplete claims are pruned");
   assert.equal(out.feed.mode, "worldbank_fallback");
   assert.equal(env.DB.rows("SELECT * FROM signals WHERE unit_id = ?", a.unit_id).length, 2); // Kenya + Uganda, both Africa
 });

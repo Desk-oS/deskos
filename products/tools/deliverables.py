@@ -1,20 +1,18 @@
-"""The four one-off products on Whop sold access to nothing. This builds what a buyer receives.
+"""Legacy Bidfold/Coldread worksheet PDFs, retained as source artefacts.
 
-Every product on the estate that is not a subscription or a service is meant to hand over an
-artefact; until now a buyer of Bid Check ($39), Bid / No-Bid Memo ($29), Tender Readiness ($9) or
-the Coldread Self-Check ($19) paid and got company membership only. These are those artefacts:
+These are blank reading instruments, not completed analyst memos, audits, checks, or evidence that
+a human service was delivered. Current prices, packages and delivery routes are defined by
+worker/src/catalog.js and the Worker; this legacy generator does not upload or attach anything.
 
-  bidfold  tender-readiness   The Week-One Readiness File          (12 documents, 20-check score, renewal calendar)
-  bidfold  bid-check          The 40-Point Pre-Submission Check     (compliance matrix, arithmetic, packaging, proof of submission)
-  bidfold  bid-no-bid-memo    The Decision Memo                     (8 gates, weighted score, margin model, sign-off)
-  coldread self-check         The Self-Audit                        (24 claim-vs-mechanism questions, evidence grades, rebuild rule)
+  bidfold  tender-readiness   The Week-One Readiness File
+  bidfold  bid-check          The 40-Point Pre-Submission Check
+  bidfold  bid-no-bid-memo    The Decision Memo worksheet
+  coldread self-check         The Self-Audit worksheet
 
-Content rules that apply here as everywhere in this estate: nothing is claimed that the venture's
-own facts.json does not support, and every number that is an example says so on the page. Nothing
-here promises a win, a score, a ranking or a buyer's decision.
+Every example number is illustrative. Nothing here promises a win, a score, a ranking, a buyer's
+decision, or a professional audit.
 
-    python3 deliverables.py            # write PDFs into deliverables/
-    python3 deliverables.py --apply    # + upload and attach to the products (see note in report)
+    python3 products/tools/deliverables.py   # write PDFs into products/packs/
 """
 from __future__ import annotations
 
@@ -32,7 +30,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer,
                                 Table, TableStyle)
 
-OUT = Path("/home/user/whop-work/deliverables")
+OUT = Path(__file__).resolve().parents[1] / "packs"
 FONTS = "/usr/share/fonts/truetype/dejavu"
 pdfmetrics.registerFont(TTFont("Body", f"{FONTS}/DejaVuSerif.ttf"))
 pdfmetrics.registerFont(TTFont("Body-Bold", f"{FONTS}/DejaVuSerif-Bold.ttf"))
@@ -481,8 +479,8 @@ def self_check(path: Path) -> None:
                        "When the same row survives two audits, it is not a gap any more — it is a "
                        "decision you have been avoiding.", st["body"]))
     F.append(Paragraph("This is a self-assessment instrument, not a certification, and it does not "
-                       "replace an independent audit. Coldread performs written audits of live "
-                       "products; this pack is the same reading, unpaid, done by you.", st["small"]))
+                       "replace an independent audit. No audit or other human service is included "
+                       "or implied by this file.", st["small"]))
     d.build(F, onFirstPage=onpage, onLaterPages=onpage)
 
 

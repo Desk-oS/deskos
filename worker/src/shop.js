@@ -1,7 +1,7 @@
 // Shop: what happens after somebody pays (orders, intake, delivery, pack downloads) and the free
 // Monday tender email (double opt-in). Services are delivered by a person; the code only carries
 // the order from payment to delivery and keeps the promise dates visible.
-import { PRODUCTS, REGIONS, SOURCE_COUNT, countryName, regionOf, sourceShort } from "./catalog.js";
+import { PLANS, PRODUCTS, REGIONS, SOURCE_COUNT, countryName, regionOf, sourceShort } from "./catalog.js";
 import { countryNotices, keywordList } from "./feeds.js";
 import { audit, clip, hmacHex, isEmail, nowIso, publicUrl, safeEqual } from "./lib.js";
 import * as mail from "./mail.js";
@@ -18,21 +18,132 @@ function planIds(env, id) {
   return String(env[`WHOP_PLAN_${PRODUCTS[id].env}`] || "").split(",").map((x) => x.trim()).filter(Boolean);
 }
 
+const object = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
+// Whop has legacy and dated-v1 payload shapes. Read both, including a refund's nested payment,
+// without assuming that every account has permission to expand every user/product object.
+function eventSources(d) {
+  return [d, d && d.payment, d && d.membership].filter((value) => value && typeof value === "object" && !Array.isArray(value));
+}
+export function webhookMetas(d = {}) {
+  return eventSources(d).flatMap((source) => [source.metadata, object(source.product).metadata, object(source.plan).metadata, object(source.membership).metadata, object(source.access_pass).metadata]).filter((value) => value && typeof value === "object" && !Array.isArray(value));
+}
+export function webhookPlanId(d = {}) {
+  for (const source of eventSources(d)) {
+    const membership = object(source.membership);
+    const candidates = [source.plan_id, source.variant_id, object(source.plan).id, membership.plan_id, membership.variant_id];
+    if (Array.isArray(source.line_items)) for (const item of source.line_items) candidates.push(object(item).variant_id);
+    const found = candidates.find((value) => String(value || "").trim());
+    if (found) return String(found).trim();
+  }
+  return "";
+}
+export function webhookEmail(d = {}) {
+  for (const source of eventSources(d)) {
+    const membership = object(source.membership);
+    const found = [source.customer_email, object(source.user).email, object(source.member).email, object(source.buyer).email, membership.customer_email, object(membership.user).email, object(membership.member).email, source.email].find((value) => String(value || "").trim());
+    if (found) return String(found).trim().toLowerCase();
+  }
+  return "";
+}
+export function webhookPeriodEnd(d = {}) {
+  for (const source of eventSources(d)) {
+    for (const value of [source.current_period_end, source.expires_at, object(source.membership).current_period_end, object(source.membership).expires_at]) {
+      const at = Date.parse(value || "");
+      if (Number.isFinite(at)) return new Date(at).toISOString();
+    }
+  }
+  return "";
+}
+
+// Current membership updates may carry only mem_/mber_/user_ IDs. Remember the links from the
+// signed payment that supplied the email; never treat an ID alone as proof of a product or desk.
+export function webhookIdentityIds(d = {}, event = "") {
+  const out = new Map();
+  const add = (value, kind) => {
+    const id = String(value || "").trim();
+    if (id && id.length <= 200 && !out.has(id)) out.set(id, { id, kind });
+  };
+  for (const source of eventSources(d)) {
+    add(source.membership_id, "membership");
+    add(object(source.membership).id, "membership");
+    add(source.member_id, "member");
+    add(object(source.member).id, "member");
+    add(source.user_id, "user");
+    add(object(source.user).id, "user");
+    add(object(source.buyer).member_id, "member");
+    add(object(source.buyer).user_id, "user");
+    add(source.payment_id, "payment");
+    add(object(source.payment).id, "payment");
+  }
+  if (/^payment[._]/.test(event)) add(d.id, "payment");
+  if (/^membership[._]/.test(event)) add(d.id, "membership");
+  return [...out.values()];
+}
+
+export async function rememberWhopIdentities(env, d, event, { email, product, unitId = "" }) {
+  const ids = webhookIdentityIds(d, event);
+  if (!ids.length || !isEmail(email) || !PRODUCTS[product]) return;
+  const at = nowIso();
+  await env.DB.batch(ids.map(({ id, kind }) => env.DB.prepare(
+    `INSERT INTO whop_identities (identity_id, kind, email, product, unit_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(identity_id) DO UPDATE SET email = excluded.email, product = excluded.product,
+       unit_id = CASE WHEN excluded.unit_id != '' THEN excluded.unit_id ELSE whop_identities.unit_id END,
+       updated_at = excluded.updated_at`
+  ).bind(id, kind, String(email).toLowerCase(), product, clip(unitId, 100), at, at)));
+}
+
+export async function findWhopIdentity(env, d, event, product) {
+  const ids = webhookIdentityIds(d, event);
+  if (!ids.length || !PRODUCTS[product]) return null;
+  const marks = ids.map(() => "?").join(",");
+  const rows = (await env.DB.prepare(`SELECT * FROM whop_identities WHERE identity_id IN (${marks}) ORDER BY updated_at DESC LIMIT 20`).bind(...ids.map((x) => x.id)).all()).results || [];
+  return rows.find((row) => row.product === product) || null;
+}
+
+export async function savePaymentReversal(env, d, event, { reversalId, paymentId = "", orderId = "", product = "", email = "", final = false }) {
+  const id = clip(reversalId, 200);
+  if (!id) return;
+  const status = clip(d.substatus || d.status || (event === "payment.refunded" ? "refunded" : ""), 60).toLowerCase();
+  const kind = /dispute|chargeback/.test(event) ? "dispute" : "refund";
+  const amount = d.amount === null || d.amount === undefined || d.amount === "" || !Number.isFinite(Number(d.amount)) ? null : Number(d.amount);
+  const at = nowIso();
+  await env.DB.prepare(`INSERT INTO payment_reversals
+      (reversal_id, payment_id, order_id, product, email, kind, status, final, amount, currency, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(reversal_id) DO UPDATE SET
+      payment_id = CASE WHEN excluded.payment_id != '' THEN excluded.payment_id ELSE payment_reversals.payment_id END,
+      order_id = CASE WHEN excluded.order_id != '' THEN excluded.order_id ELSE payment_reversals.order_id END,
+      product = CASE WHEN excluded.product != '' THEN excluded.product ELSE payment_reversals.product END,
+      email = CASE WHEN excluded.email != '' THEN excluded.email ELSE payment_reversals.email END,
+      status = CASE WHEN excluded.final = 1 OR payment_reversals.final = 0 THEN excluded.status ELSE payment_reversals.status END,
+      final = MAX(payment_reversals.final, excluded.final),
+      amount = COALESCE(excluded.amount, payment_reversals.amount),
+      currency = CASE WHEN excluded.currency != '' THEN excluded.currency ELSE payment_reversals.currency END,
+      updated_at = excluded.updated_at`)
+    .bind(id, clip(paymentId, 200), clip(orderId, 100), clip(product, 40), String(email || "").toLowerCase(), kind, status, final ? 1 : 0, amount, clip(d.currency || object(d.payment).currency, 12), at, at).run();
+}
+
+export async function hasFinalReversal(env, orderId) {
+  if (!orderId) return false;
+  return Boolean(await env.DB.prepare("SELECT 1 AS x FROM payment_reversals WHERE order_id = ? AND final = 1 LIMIT 1").bind(orderId).first());
+}
+
 // Which Bidfold product a Whop event is about. Order of evidence: product metadata set by
-// scripts/whop/provision (deskos_product), then plan ids from WHOP_PLAN_<ENV>. With no plan ids
-// configured at all, any paid event means Pro (the original single-product behaviour).
-export function resolveProduct(env, d = {}) {
-  const metas = [d.metadata, d.product && d.product.metadata, d.plan && d.plan.metadata, d.membership && d.membership.metadata, d.access_pass && d.access_pass.metadata];
-  for (const m of metas) if (m && m.deskos_product) return m.deskos_product !== "free" && PRODUCTS[m.deskos_product] ? m.deskos_product : ""; // "free" or unknown: never a paid product (legacy one-offs still resolve and deliver)
-  const planId = String(d.plan_id || (d.plan && d.plan.id) || (d.membership && d.membership.plan_id) || "");
+// scripts/whop/provision (deskos_product), then plan/variant ids from WHOP_PLAN_<ENV>. With no plan ids
+// configured at all, any paid event means Pro (legacy single-product behaviour). With plan IDs
+// configured, an event that cannot be identified is ignored instead of being guessed as Pro.
+export function resolveProduct(env, d = {}, allowLegacyPro = true) {
+  for (const m of webhookMetas(d)) if (m.deskos_product) return m.deskos_product !== "free" && PRODUCTS[m.deskos_product] ? m.deskos_product : ""; // "free" or unknown: never a paid product (legacy one-offs still resolve and deliver)
+  const planId = webhookPlanId(d);
   let anyConfigured = false;
   for (const id of Object.keys(PRODUCTS)) {
     const ids = planIds(env, id);
     if (ids.length) anyConfigured = true;
     if (planId && ids.includes(planId)) return id;
   }
-  if (!anyConfigured) return "pro";
-  return planId ? "" : "pro"; // plan ids configured but the event names no plan: the original behaviour (Pro)
+  if (!anyConfigured) return allowLegacyPro ? "pro" : ""; // legacy single-product installation only
+  // Once multiple products are configured, an unidentified event must never become a Pro grant.
+  return "";
 }
 
 // ---------------------------------------------------------------- orders
@@ -101,6 +212,7 @@ export async function sendOrderEmail(env, ctx, order, opts = {}) {
       "Start with the compliance matrix the day you open a tender. It is the quiet difference between \"I think we covered everything\" and knowing it.",
     ];
   } else {
+    const planName = PLANS[order.product] ? PLANS[order.product].name : p.name;
     subject = `${p.name}: one short form and we start`;
     lines = [
       "Hello,", "",
@@ -110,8 +222,8 @@ export async function sendOrderEmail(env, ctx, order, opts = {}) {
       `What happens next: ${p.when}`,
       `Our promise: ${p.promise}`,
     ];
-    if (opts.deskLink) lines.push("", "Your desk (now on Pro while Bid Desk runs):", opts.deskLink);
-    if (opts.noDesk) lines.push("", `Bid Desk includes Bidfold Pro. Create your free desk with this same email and it starts on Pro by itself: ${publicUrl(env)}/start?desk=tender_esg`);
+    if (opts.deskLink) lines.push("", `Your desk is now on ${planName}:`, opts.deskLink);
+    if (opts.noDesk) lines.push("", `Create your free desk with this same email and it starts on ${planName} by itself: ${publicUrl(env)}/start?desk=tender_esg`);
   }
   lines.push("", supportLine(env), "", signer(env), "Bidfold");
   return mail.sendNow(env, ctx, { to: order.email, subject, body: lines.join("\n"), kind: "licence", ref: order.order_id });
@@ -127,6 +239,18 @@ export const INTAKE = {
     { k: "proof", label: "Your strongest past projects (2 or 3)", area: true, hint: "client, year, value, your role" },
     { k: "avoid", label: "Work you never want to see", area: true },
     { k: "contact", label: "Best way and time to reach you", hint: "email, WhatsApp number, time zone" },
+  ],
+  complete: [
+    { k: "firm", label: "Firm name", req: true },
+    { k: "countries", label: "Countries you bid in", req: true, hint: "for example: South Africa, Botswana, Namibia" },
+    { k: "sectors", label: "Sectors and types of work", req: true, hint: "for example: cleaning, building, supply, delivery, consulting and training" },
+    { k: "size", label: "Contract sizes you can carry", hint: "for example: USD 10,000 to 250,000" },
+    { k: "proof", label: "Your strongest past projects (2 or 3)", area: true, hint: "client, year, value, your role" },
+    { k: "avoid", label: "Work you never want to see", area: true },
+    { k: "contact", label: "Best way and time to reach you", req: true, hint: "email, WhatsApp number, time zone" },
+    { k: "times", label: "Three times that suit your onboarding call", hint: "include your time zone" },
+    { k: "channel", label: "Video link or WhatsApp number" },
+    { k: "goal", label: "What should Bidfold configure across your desks?", area: true, req: true },
   ],
   memo: [
     { k: "firm", label: "Firm name", req: true },
@@ -158,6 +282,7 @@ export async function saveIntake(env, ctx, order, body) {
   if (!p || !p.intake) return { ok: false, error: "This order does not need a form." };
   if (["refunded", "cancelled"].includes(order.status)) return { ok: false, error: "This order is closed." };
   const fields = INTAKE[p.intake];
+  if (!fields) return { ok: false, error: "This intake form is not configured. Please contact support." };
   const data = {};
   for (const f of fields) {
     const v = clip(body[f.k], f.area ? 2000 : 300);
