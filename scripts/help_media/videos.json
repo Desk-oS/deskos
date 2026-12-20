@@ -1,0 +1,164 @@
+{
+  "onboarding": {
+    "title": "Welcome to Bidfold",
+    "description": "Create a desk, learn the workspace and choose your first workflow.",
+    "audio": "onboarding.mp3",
+    "output": "Bidfold-Onboarding-Guide.mp4",
+    "poster": "poster-onboarding.png",
+    "slides": [
+      {
+        "shot": "1-landing.png",
+        "title": "A calmer way to find and evaluate work",
+        "bullets": ["Three focused desks", "30 working calculators", "Free tools before sign-up"],
+        "selectors": [".hero-copy", ".product-window"],
+        "narration": "Welcome to Bidfold. This walkthrough uses a demonstration workspace and fictional data. Bidfold brings public tenders, award evidence and thirty working calculators into three focused desks, with free tools available before you create an account."
+      },
+      {
+        "shot": "01b-start.png",
+        "title": "Create your free desk",
+        "bullets": ["Choose your workflow", "Use your work email", "No card required"],
+        "selectors": ["#f-desk", "#f-firm", "#f-email", "#f-country", "#start-form button[type=submit]"],
+        "narration": "Choose Get a free desk, select your workflow, and enter your firm, work email and country. Bidfold emails a private link. That link is your login, so bookmark the latest message and never share its token."
+      },
+      {
+        "shot": "02-desk-signals-initial.png",
+        "title": "Orient yourself in the workspace",
+        "bullets": ["Sidebar navigation", "Firm and plan visible", "Help stays nearby"],
+        "selectors": [".app-sidebar", "#feed-prefs", "#signals-tools"],
+        "narration": "Inside the desk, the sidebar keeps every tool one click away. Your firm and plan stay visible at the top. Signals is your working list, Calculators holds ten instruments, and Help Centre keeps guides and support beside your work."
+      },
+      {
+        "shot": "03-calculators.png",
+        "title": "Check the numbers and the formula",
+        "bullets": ["Enter your own rates", "Results update live", "Formula stays visible"],
+        "selectors": ["#calcs .calc", "#calcs .calc .outs", "#calcs .calc .f"],
+        "narration": "Open Calculators and enter your own rates and units. Results update as you type, with the formula beside the output. These are planning estimates, so check your jurisdiction, contract and provider terms before relying on a figure."
+      },
+      {
+        "shot": "10-help.png",
+        "title": "Find help without leaving the desk",
+        "bullets": ["Search local guidance", "Watch captioned videos", "Review support before sending"],
+        "selectors": ["[data-help-search]", ".video-grid"],
+        "narration": "Open Help Centre to search the detailed guide, watch a captioned walkthrough, or download HTML, PDF, Markdown and Excel formats. The support form prepares an email for you to review and send. Never include private links or API keys."
+      }
+    ]
+  },
+  "tender_esg": {
+    "title": "Tender & donor ESG desk",
+    "description": "Follow public notices, review awards, score opportunities and prepare a bid decision.",
+    "audio": "tender_esg.mp3",
+    "output": "Bidfold-tender_esg-Guide.mp4",
+    "poster": "poster-tender_esg.png",
+    "slides": [
+      {
+        "shot": "02-desk-signals-initial.png",
+        "title": "Follow the right public opportunities",
+        "bullets": ["Named public sources", "Choose your region", "Open the original notice"],
+        "selectors": ["#feed-prefs", "#signals"],
+        "narration": "The tender desk reads named public sources once a day. Choose the region your free desk follows, then open every notice at its original publisher. Paid packages can follow more regions and choose sources. Closed notices and awards stay out of this feed."
+      },
+      {
+        "shot": "02b-awards.png",
+        "title": "Learn from contract outcomes",
+        "bullets": ["Winner and signed price", "Bidder count", "Separate from open tenders"],
+        "selectors": ["#awards", "#awards table"],
+        "narration": "Award Radar is separate from open tenders. It shows contract winners, signed prices, dates and bidder counts. The award shown here is explicitly fictional demonstration data. Free desks see their own country for thirty days; paid desks open deeper history and sector search."
+      },
+      {
+        "shot": "2-desk-signals.png",
+        "title": "Move from notice to decision",
+        "bullets": ["Add your own signals", "Record workflow status", "Keep notes beside the source"],
+        "selectors": ["#signals-tools", "#signals"],
+        "narration": "Add manual signals when you find work elsewhere, and move each item through your workflow status. That status is your record, not proof that a buyer received anything. Keep notes and the original link beside the opportunity."
+      },
+      {
+        "shot": "05-ai.png",
+        "title": "Use AI only with your own key",
+        "bullets": ["Customer-owned provider", "Encrypted key storage", "Scores can be wrong"],
+        "selectors": ["#ai", "#a-prov", "#a-key", "#ai .btn-row"],
+        "narration": "Bidfold supplies no AI model. Optionally connect your own Gemini, Groq or OpenRouter key, save it encrypted, and test it before scoring. The provider receives the stated signal and profile context. Always read the notice; model scores and next steps can be wrong."
+      },
+      {
+        "shot": "03-calculators.png",
+        "title": "Evaluate the bid with visible arithmetic",
+        "bullets": ["Ten tender instruments", "Live results", "Formula beside every output"],
+        "selectors": ["#calcs .calc", "#calcs .calc .outs", "#calcs .calc .f"],
+        "narration": "Use the ten tender calculators for scoring, budgets, guarantees, payments and damages. Enter your own figures and inspect the formula beside each result. Download the matching Excel workbook when you want to work offline."
+      }
+    ]
+  },
+  "customs_ip": {
+    "title": "Customs, freight & IP desk",
+    "description": "Use landed-cost, duty, demurrage and IP instruments with your own rates.",
+    "audio": "customs_ip.mp3",
+    "output": "Bidfold-customs_ip-Guide.mp4",
+    "poster": "poster-customs_ip.png",
+    "slides": [
+      {
+        "shot": "09-sample-customs.png",
+        "title": "A manual desk, honestly labelled",
+        "bullets": ["No automatic feed yet", "Add your own shipments", "Track status and notes"],
+        "selectors": [".app-sidebar", "[data-pane=signals]"],
+        "narration": "The customs, freight and IP desk has no automatic feed yet. Its signals list starts empty, so add your own shipments, enquiries or work items. This sample is fictional and read-only; your own free desk lets you record and update the work."
+      },
+      {
+        "shot": "09b-sample-customs-calculators.png",
+        "title": "Price with the formula in view",
+        "bullets": ["Landed cost and duty", "Demurrage and freight", "Your rates and rules"],
+        "selectors": ["#calcs .calc", "#calcs .calc .outs", "#calcs .calc .f"],
+        "narration": "Use the ten instruments for landed cost, duty, demurrage, freight and IP decisions. Enter your own rates and check units carefully. Every output keeps its formula visible, and the Excel workbook contains the same calculations for offline work."
+      },
+      {
+        "shot": "04-profile.png",
+        "title": "Describe the work you actually do",
+        "bullets": ["Services and routes", "Registrations and sectors", "Keywords for optional scoring"],
+        "selectors": ["#profile", "#p-assets", "#p-kw"],
+        "narration": "Under Assets and keywords, describe your services, routes, sectors and registrations. This context helps optional AI scoring reflect your actual work. Keywords do not create an automatic customs feed, and no scoring happens without your own provider key."
+      },
+      {
+        "shot": "10-help.png",
+        "title": "Keep the guide beside the work",
+        "bullets": ["Searchable instructions", "Captioned walkthroughs", "Portable downloads"],
+        "selectors": ["[data-help-search]", ".video-grid"],
+        "narration": "Open Help Centre for the complete customs guide, annotated screens, captioned videos and troubleshooting. Download the HTML, PDF, Markdown or Excel version. Support drafts are reviewed by you before sending, and private keys stay out of the message."
+      }
+    ]
+  },
+  "dmc_b2b": {
+    "title": "DMC & safari desk",
+    "description": "Price travel with commission, park fees, payload and currency buffers in view.",
+    "audio": "dmc_b2b.mp3",
+    "output": "Bidfold-dmc_b2b-Guide.mp4",
+    "poster": "poster-dmc_b2b.png",
+    "slides": [
+      {
+        "shot": "08-sample-dmc.png",
+        "title": "Your enquiries, one clear pipeline",
+        "bullets": ["No automatic feed yet", "Manual signals", "Clear workflow status"],
+        "selectors": [".app-sidebar", "[data-pane=signals]"],
+        "narration": "The DMC and safari desk also has no automatic feed. Add guest enquiries, charter requests and your own supply checks as signals, then record their status and notes. This demonstration sample is fictional and read-only."
+      },
+      {
+        "shot": "08b-sample-dmc-calculators.png",
+        "title": "Protect the margin before you quote",
+        "bullets": ["Commission and park fees", "Payload and group size", "Currency buffers"],
+        "selectors": ["#calcs .calc", "#calcs .calc .outs", "#calcs .calc .f"],
+        "narration": "Price with commission, park fees, payload, group size and currency buffers in view. The ten safari and DMC calculators update as you type and show their formulas. Use your own contract rates; the outputs are estimates, not financial advice."
+      },
+      {
+        "shot": "04-profile.png",
+        "title": "Give every decision your context",
+        "bullets": ["Routes and destinations", "Services and registrations", "Optional customer-owned AI"],
+        "selectors": ["#profile", "#p-assets", "#p-kw"],
+        "narration": "Describe your routes, destinations, services and registrations under Assets and keywords. If you choose to connect your own AI provider, this context informs scoring. Without a key, Bidfold does not score anything."
+      },
+      {
+        "shot": "10-help.png",
+        "title": "Help, guides and support in one place",
+        "bullets": ["Search the full guide", "Watch and download", "Contact a person"],
+        "selectors": ["[data-help-search]", ".video-grid"],
+        "narration": "The Help Centre keeps the full safari guide, annotated screens, captioned videos and support beside your desk. Choose HTML, PDF, Markdown, MP4 or Excel. Review every support draft yourself, and never share private links or API keys."
+      }
+    ]
+  }
+}

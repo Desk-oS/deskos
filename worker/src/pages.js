@@ -4,57 +4,23 @@ import { AI_PROVIDERS, ALL_IN_ONE, ALLOWANCE, BRAND, COUNTRY_COUNT, DESKS, FREEB
 import CALCS from "./calculators.json" with { type: "json" };
 import { FREE_PAGES } from "./free.js";
 import { ALL_COUNTRIES, INTAKE, checkoutUrl } from "./shop.js";
-import { guideBlocks, guideTitle } from "./guides.js";
+import { HELP_VIDEOS, faqEntries, generalHelpBlocks, guideBlocks, guideTitle } from "./guides.js";
 import { esc } from "./lib.js";
 import { compareTable } from "./awards.js";
-
-export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#12355b"/><rect x="12" y="14" width="40" height="26" rx="4" fill="#e8f1fb"/><rect x="17" y="19" width="12" height="4" rx="1.5" fill="#2e7d5b"/><rect x="17" y="26" width="22" height="3" rx="1.5" fill="#9bb3cc"/><rect x="17" y="32" width="16" height="3" rx="1.5" fill="#9bb3cc"/><rect x="26" y="40" width="12" height="6" fill="#e8f1fb"/><rect x="18" y="46" width="28" height="4" rx="2" fill="#f2b84b"/></svg>`;
-
-const CSS = `
-:root{--ink:#10243b;--mut:#5b6b7d;--line:#d9e2ec;--bg:#f5f8fb;--card:#fff;--pri:#12355b;--acc:#2e7d5b;--warn:#a15c00;--bad:#b42318}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-a{color:var(--pri)}.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
-header.top{background:var(--pri);color:#fff}header.top .wrap{display:flex;align-items:center;gap:14px;min-height:58px;flex-wrap:wrap}
-header.top a{color:#fff;text-decoration:none}.brand{font-weight:800;font-size:18px;display:flex;align-items:center;gap:8px}.brand img{width:26px;height:26px}
-header.top nav{margin-left:auto;display:flex;gap:16px;font-size:14px;flex-wrap:wrap}
-h1{font-size:34px;line-height:1.2;margin:0 0 12px}h2{font-size:22px;margin:28px 0 10px}h3{margin:0 0 6px;font-size:17px}
-.hero{padding:44px 0 22px}.lead{font-size:18px;color:var(--mut);max-width:760px}
-.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
-.pill{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:2px 10px;background:#e7eef6;color:var(--pri)}
-.pill.ok{background:#e3f2e8;color:var(--acc)}.pill.no{background:#fff1dc;color:var(--warn)}
-.btn{display:inline-block;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;background:var(--pri);color:#fff}
-.btn.alt{background:#fff;color:var(--pri);border:1px solid var(--pri)}.btn.small{padding:6px 10px;font-size:13px}.btn.danger{background:var(--bad)}
-.btn[disabled]{opacity:.5;cursor:not-allowed}
-label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
-input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
-textarea{min-height:90px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>*{flex:1 1 180px}
-.muted{color:var(--mut)}.bad{color:var(--bad);font-weight:600}.small{font-size:13px}.note{background:#fff8e6;border:1px solid #f1d9a6;border-radius:10px;padding:12px 14px}
-.ok-box{background:#e9f6ee;border:1px solid #b9e0c6;border-radius:10px;padding:12px 14px}.err-box{background:#fdecea;border:1px solid #f5c2bd;border-radius:10px;padding:12px 14px}
-table{width:100%;border-collapse:collapse;background:#fff}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}th{font-size:12px;text-transform:uppercase;color:var(--mut)}
-table.compare th[scope=row]{text-transform:none;font-size:14px;color:inherit;font-weight:600}table.compare td.win{background:#eef7ee}table.compare thead th:nth-child(2){color:#12355b}
-.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}.tabs button{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
-.tabs button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
-.calc{margin-bottom:14px}.calc .outs{background:#eef7f1;border-radius:8px;padding:10px;margin-top:10px}.calc .outs div{display:flex;justify-content:space-between;gap:10px}
-.calc .f{font-size:12px;color:var(--mut);font-family:ui-monospace,Menlo,monospace}
-footer{margin-top:40px;padding-bottom:24px;color:var(--mut);font-size:13px}footer a{margin-right:14px}
-.hide{display:none!important}.score{font-weight:800}.score.hi{color:var(--acc)}.score.lo{color:var(--mut)}
-.feel{font-style:italic;color:var(--pri);margin:6px 0 10px}.before{color:var(--bad)}.after{color:var(--acc)}
-a.card.free{text-decoration:none;color:var(--ink);display:block}a.card.free:hover{border-color:var(--pri)}
-.toast{position:fixed;bottom:18px;right:18px;background:var(--ink);color:#fff;padding:10px 14px;border-radius:8px;max-width:360px;z-index:9}
-`;
+import { CSS, icon } from "./design.js";
+export { FAVICON_SVG } from "./design.js";
 
 export function layout(title, body, opts = {}) {
-  const nav = opts.nav === false ? "" : `<nav><a href="/tenders">Open tenders</a><a href="/awards">Award Radar</a><a href="/calculators">30 calculators</a><a href="/free">Free tools</a><a href="/plans">Packages</a><a href="/guides">Guides</a><a href="/start">Get a free desk</a></nav>`;
+  const nav = opts.nav === false ? "" : `<nav aria-label="Main navigation"><a href="/tenders">Open tenders</a><a href="/awards">Award Radar</a><a href="/calculators">Calculators</a><a href="/free">Free tools</a><a href="/plans">Packages</a><a href="/guides">Help Centre</a><a href="/start">Get a free desk ${icon("arrow")}</a></nav>`;
   const scripts = (opts.scripts || []).map((s) => `<script src="${esc(s)}" defer></script>`).join("");
   const data = opts.data ? `<script type="application/json" id="page-data">${JSON.stringify(opts.data).replace(/</g, "\\u003c")}</script>` : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  const app = Boolean(opts.app);
+  const header = opts.chrome === false || app ? "" : `<header class="top"><div class="wrap"><a class="brand" href="/" aria-label="Bidfold home"><img src="/favicon.svg" alt=""><span class="brand-text">Bidfold<small>CLARITY FOR EVERY BID</small></span></a>${nav}</div></header>`;
+  const footer = opts.footer === false || app ? "" : `<footer class="footer"><div class="wrap footer-grid"><div><a class="brand" href="/"><img src="/favicon.svg" alt=""><span class="brand-text">Bidfold<small>CLARITY FOR EVERY BID</small></span></a><p>Working desks for tender, customs and safari firms. Real public notices, visible formulas and a clear next step.</p></div><div><h3>Product</h3><a href="/tenders">Open tenders</a><a href="/awards">Award Radar</a><a href="/calculators">30 calculators</a><a href="/plans">Packages</a></div><div><h3>Resources</h3><a href="/guides">Help Centre</a><a href="/free">Free tools</a><a href="/sources">Source coverage</a><a href="/files/Bidfold-bid-no-bid-scorecard.xlsx">Bid scorecard</a></div><div><h3>Your account</h3><a href="/start">Get a free desk</a><a href="/lost">Recover a desk link</a><a href="/terms">Terms and privacy</a><a href="https://coldcode-si-labs.pages.dev/" rel="noopener">Coldcode SI Labs</a></div><div class="footer-bottom"><span>© ${new Date().getFullYear()} Bidfold · A Coldcode SI Labs venture · Harare, Zimbabwe</span><span>Bidfold ${esc(VERSION)} · Built for careful decisions.</span></div></div></footer>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0d1426">
 <title>${esc(title)}</title><meta name="description" content="${esc(opts.description || "Free working desks for customs and freight, safari and DMC, and tender and donor ESG firms.")}">
 ${opts.noindex ? '<meta name="robots" content="noindex">' : ""}<link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>${CSS}</style></head>
-<body><header class="top"><div class="wrap"><a class="brand" href="/"><img src="/favicon.svg" alt="">Bidfold</a>${nav}</div></header>
-<main class="wrap">${body}</main>
-<footer class="wrap"><a href="/">Home</a><a href="/tenders">Open tenders</a><a href="/awards">Award Radar</a><a href="/compare">Compare</a><a href="/plans">Packages</a><a href="/calculators">Calculators</a><a href="/free">Free</a><a href="/sources">Sources</a><a href="/guides">Guides</a><a href="/terms">Terms and privacy</a><a href="/lost">Lost your desk link?</a><a href="https://coldcode-si-labs.pages.dev/">A Coldcode SI Labs venture</a><span>Bidfold ${VERSION}</span></footer>
-${data}${scripts}</body></html>`;
+<body class="${app ? "app-body" : ""}">${header}<main class="${app ? "app-main" : "wrap"}">${body}</main>${footer}${data}${scripts}</body></html>`;
 }
 
 const COUNTRY_REGIONS = () => Object.entries(REGIONS).filter(([, r]) => Object.keys(r.countries).length);
@@ -72,114 +38,190 @@ const PAINS = [
 ];
 
 export function productCard(env, p, opts = {}) {
+  const featured = p.id === "complete" && !opts.nobuy;
+  const cls = `card plan-card${featured ? " featured" : ""}`;
+  const flag = featured ? `<span class="plan-flag">Everything included</span>` : "";
   if (p.id === "free") {
-    return `<div class="card"><h3>${esc(p.name)} <span class="pill">$0</span></h3><p class="feel">${esc(p.feeling)}</p>
+    return `<div class="${cls}">${flag}<h3>${esc(p.name)}</h3><p class="price">${esc(p.price || "$0")}</p><p class="feel">${esc(p.feeling)}</p>
 <p class="small"><b>For:</b> ${esc(p.who)}</p><ul class="small">${p.gets.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>
-<p><a class="btn small" href="/start">Get a free desk</a> <a class="btn small alt" href="/calculators">Try the calculators</a></p></div>`;
+<div class="btn-row"><a class="btn small" href="/start">Get a free desk</a><a class="btn small alt" href="/calculators">Try the calculators</a></div></div>`;
   }
   const url = checkoutUrl(env, p.id);
   const sameEmail = p.id === "pro" || p.id === "bid_desk";
   const buy = url
-    ? `<p><a class="btn small" href="${esc(url)}" rel="noopener" target="_blank">${p.kind === "plan" ? "Upgrade on Whop" : "Buy on Whop"} ↗</a></p>${sameEmail ? `<p class="small muted">Use the same email as your desk so it switches on by itself.</p>` : ""}`
+    ? `<div class="btn-row"><a class="btn small" href="${esc(url)}" rel="noopener" target="_blank">${p.kind === "plan" ? "Upgrade on Whop" : "Buy on Whop"} ↗</a></div>${sameEmail ? `<p class="small muted">Use the same email as your desk so it switches on by itself.</p>` : ""}`
     : `<p class="small muted">Checkout opens soon. Write to us or reply to any Bidfold email and we will hold your place.</p>`;
   const founding = url && p.founding && String(env[p.founding.env] || "").toLowerCase() !== "off" && !opts.nobuy ? `<p class="note small">${esc(p.founding.text)}</p>` : "";
-  return `<div class="card"><h3>${esc(p.name)} <span class="pill">${esc(p.price)}</span></h3><p class="feel">${esc(p.feeling)}</p>${founding}
+  return `<div class="${cls}">${flag}<h3>${esc(p.name)}</h3><p class="price">${esc(p.price)}</p><p class="feel">${esc(p.feeling)}</p>${founding}
 <p class="small"><b>For:</b> ${esc(p.who)}</p><ul class="small">${p.gets.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>
 <p class="small"><b>When:</b> ${esc(p.when)}</p><p class="small"><b>Our promise:</b> ${esc(p.promise)}</p>${opts.nobuy ? "" : buy}</div>`;
 }
 
 export function landingPage(env) {
-  const pains = PAINS.map((x) => `<div class="card"><h3>${esc(x.who)}</h3><p class="before">${esc(x.before)}</p><p class="after"><b>With Bidfold:</b> ${esc(x.after)}</p>
-<p><a class="btn small" href="/start?desk=${x.desk}">Get this desk free</a> <a class="btn small alt" href="/sample/${x.desk}">See a sample</a></p></div>`).join("");
-  const free = FREEBIES.map((f) => `<a class="card free" href="${esc(f.path)}"><h3>${esc(f.title)}</h3><p class="small muted">${esc(f.what)}</p></a>`).join("");
-  const desks = Object.values(DESKS).map((d) => `<div class="card"><h3>${esc(d.name)}</h3><p class="muted small">For ${esc(d.audience)}.</p>
-<p><span class="pill ${d.feed ? "ok" : "no"}">${d.feed ? `Daily feed from ${SOURCE_COUNT} sources` : "No automatic feed yet"}</span></p>
-<p class="small">Calculators include ${esc(d.examples.join(", "))}.</p><p class="small muted">${esc(d.feed_note)}</p></div>`).join("");
-  const freePlan = `<div class="card"><h3>${esc(PLANS.free.name)} <span class="pill">$0</span></h3><p class="feel">Start here. Most firms should.</p><ul class="small">${PLANS.free.features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul><p><a class="btn small" href="/start">Get a free desk</a></p></div>`;
-  const plans = freePlan + SELLABLE.filter((id) => id !== "free").map((id) => productCard(env, PRODUCTS[id])).join("");
+  const deskMeta = {
+    tender_esg: { icon: "signal", cls: "", number: "01" },
+    customs_ip: { icon: "globe", cls: "teal", number: "02" },
+    dmc_b2b: { icon: "award", cls: "amber", number: "03" },
+  };
+  const pains = PAINS.map((x) => `<article class="card"><span class="pill neutral">${esc(x.who)}</span><p class="before small">${esc(x.before)}</p><p class="after small"><b>With Bidfold:</b> ${esc(x.after)}</p><div class="btn-row"><a class="text-link small" href="/sample/${x.desk}">See a sample ${icon("arrow")}</a></div></article>`).join("");
+  const free = FREEBIES.map((f) => `<a class="card free" href="${esc(f.path)}"><span class="desk-icon">${icon(f.path.includes("tender") ? "signal" : f.path.includes("calc") ? "calc" : "file")}</span><h3>${esc(f.title)}</h3><p class="small muted">${esc(f.what)}</p><span class="text-link small">Open tool ${icon("arrow")}</span></a>`).join("");
+  const desks = Object.values(DESKS).map((d) => {
+    const m = deskMeta[d.id] || { icon: "grid", cls: "", number: "" };
+    return `<article class="card desk-card ${m.cls}"><div class="desk-icon">${icon(m.icon)}</div><span class="pill ${d.feed ? "ok" : "no"}">${d.feed ? `Daily feed · ${SOURCE_COUNT} public sources` : "Manual signals · no automatic feed yet"}</span><h3 style="margin-top:14px">${esc(d.name)}</h3><p class="muted small">For ${esc(d.audience)}.</p><p class="small">${esc(d.examples.slice(0, 3).join(" · "))}</p><div class="btn-row card-link"><a class="btn small" href="/start?desk=${d.id}">Get this desk free</a><a class="btn small alt" href="/sample/${d.id}">Sample</a><a class="btn small ghost" href="/guides/${d.id}">Guide</a></div></article>`;
+  }).join("");
+  const freePlan = `<div class="card plan-card"><h3>${esc(PLANS.free.name)}</h3><p class="price">${esc(PLANS.free.price)}</p><p class="feel">Start here. Most firms should.</p><ul class="small">${PLANS.free.features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul><div class="btn-row"><a class="btn small" href="/start">Get a free desk</a></div></div>`;
+  const plans = freePlan + ["pro", "bid_desk", "complete"].filter((id) => SELLABLE.includes(id)).map((id) => productCard(env, PRODUCTS[id])).join("");
   return layout("Bidfold: never find a tender the week it closes again", `
-<section class="hero"><h1>The tender you never saw is the one somebody else won.</h1>
-<p class="lead">Bidfold reads ${SOURCE_COUNT} public tender sources every morning (the World Bank, UN agencies, UNDP, EBRD, the EU's TED and national portals on four continents) and puts what is open in the regions you choose on one calm desk, beside the ten calculators your trade otherwise does by hand at midnight. For tender firms, clearing agents and safari operators. Free, no card.</p>
-<p><a class="btn" href="/start">Get your free desk</a> <a class="btn alt" href="/tenders">See open tenders in your country</a></p></section>
-<h2>Sound familiar?</h2><div class="grid">${pains}</div>
-<h2 id="compare">Tender alerts find the work. Bidfold helps you win it.</h2><p class="muted">Most small firms do not lose because they missed the notice. They lose on paperwork, on the technical score, or on a price they set without knowing what wins. Here is how Bidfold compares with the two services our customers mention most.</p>${compareTable()}
-<p><a class="btn small" href="/awards">See who won in your country</a> <a class="btn small alt" href="/compare">The full comparison</a></p>
-<h2 id="free">Free for anyone, no sign-up</h2><p class="muted">Take what helps. If Bidfold earns a place in your week, you will come back for the rest.</p><div class="grid">${free}</div>
-<h2 id="desks">Three desks</h2><div class="grid">${desks}</div>
-<h2 id="plans">When you want more than a tool</h2><p class="muted">Pro is self-serve. Bid Desk and Complete add memos, checks and calls done by a person, inside the time we state.</p><div class="grid">${plans}</div>
-<h2>What is real here</h2><div class="card small">
-<p><b>Calculators:</b> real formulas, shown next to each result. They are estimates; check your own rates and rules.</p>
-<p><b>Feeds:</b> only the tender desk has one: open notices from ${SOURCE_COUNT} public sources, each linked to its original page (<a href="/sources">the full list, and what is not covered yet</a>). The customs and safari desks have no automatic feed yet; you log your own items.</p>
-<p><b>AI:</b> Bidfold has no model of its own. Scoring only happens if you add your own Gemini, Groq or OpenRouter key, and it uses that key.</p>
-<p><b>People:</b> Bidfold is made by Courage Garikai at Coldcode SI Labs in Harare. Every reply to a Bidfold email is read and answered by a person.</p></div>`, { description: "Open tenders from the World Bank, UN agencies, the EU's TED and national portals for the regions you choose, each morning, plus 30 working calculators for tender, customs and safari firms. Free desk, free Monday tender email, done-for-you bid / no-bid memos." });
+<section class="hero-grid"><div class="hero-copy"><span class="eyebrow">The modern working desk for ambitious firms</span><h1>Every opportunity.<br><span class="gradient-text">One clear next move.</span></h1><p class="lead">Bidfold brings open public tenders, award intelligence and ${Object.values(DESKS).reduce((n, d) => n + d.calculators.length, 0)} working calculators into one calm workspace—so your team can spend less time searching and more time making the right decision.</p><div class="hero-actions"><a class="btn lg" href="/start">Get your free desk ${icon("arrow")}</a><a class="btn lg alt" href="/sample/tender_esg">Explore the live sample</a></div><div class="hero-proof"><span>${icon("check")} No card required</span><span>${icon("check")} Real public sources</span><span>${icon("check")} Formulas always visible</span></div></div>
+<div class="product-window" aria-label="Bidfold product illustration"><div class="window-bar"><i></i><i></i><i></i><span>BIDFOLD WORKSPACE</span></div><div class="window-body"><div class="window-head"><div><small>Your workspace</small><h3>A calmer way to decide.</h3></div><span class="pill ok"><span class="dot"></span> Ready</span></div><div class="window-nav"><span class="on">Overview</span><span>Opportunities</span><span>Calculators</span><span>Awards</span></div><div class="flow-stack"><div class="flow-row"><span class="flow-icon">${icon("signal")}</span><div><b>Discover open tenders</b><small>${SOURCE_COUNT} public sources, read every morning</small></div><span class="pill ok">Live</span></div><div class="flow-row"><span class="flow-icon teal">${icon("calc")}</span><div><b>Evaluate the numbers</b><small>30 working calculators with visible formulas</small></div><span class="pill">Clear</span></div><div class="flow-row"><span class="flow-icon amber">${icon("award")}</span><div><b>Learn from contract awards</b><small>Winners, bidder counts and signed prices</small></div><span class="pill no">Radar</span></div></div><div class="window-foot"><span><b>Three focused desks.</b> One honest workspace.</span><span>Free to start →</span></div></div></div></section>
+<div class="trust-strip"><span>${icon("globe")} ${SOURCE_COUNT} public tender sources</span><span>${icon("calc")} 30 browser &amp; Excel calculators</span><span>${icon("shield")} Your AI key stays yours</span><span>${icon("user")} A person answers every reply</span></div>
+<section class="section" id="desks"><div class="section-head"><span class="eyebrow">Three desks. Built for different decisions.</span><h2>Your trade, not a generic dashboard.</h2><p>Each desk combines the signals and instruments that matter to your work. Start free, then add depth only when you need it.</p></div><div class="grid">${desks}</div></section>
+<section class="section"><div class="section-head"><span class="eyebrow">Less friction. More control.</span><h2>From first notice to final decision.</h2><p>Bidfold keeps the evidence beside the work, so every next step is easier to inspect and explain.</p></div><div class="feature-bento"><article class="card wide"><div class="feature-number">${SOURCE_COUNT}</div><h3>Public notices, not mysterious alerts.</h3><p class="muted small">Open tenders come from named public sources and link back to the original notice. Closed notices and contract awards stay out of the tender feed. <a href="/sources">See exactly what is covered</a>.</p><a class="text-link small" href="/tenders">Browse open tenders ${icon("arrow")}</a></article><article class="card"><div class="feature-number">30</div><h3>Calculators that show their work.</h3><p class="muted small">Browser and Excel instruments for tender, customs, freight, IP and safari pricing. Estimates, never hidden advice.</p><a class="text-link small" href="/calculators">Open the calculators ${icon("arrow")}</a></article><article class="card"><span class="desk-icon">${icon("spark")}</span><h3>AI only when you choose it.</h3><p class="muted small">Bidfold has no model of its own. Connect your own Gemini, Groq or OpenRouter key; without one, nothing is scored.</p><a class="text-link small" href="/guides/tender_esg#ai">How AI scoring works ${icon("arrow")}</a></article><article class="card wide"><span class="desk-icon" style="background:#ecfdf5;color:#0f766e">${icon("award")}</span><h3>Award Radar turns outcomes into evidence.</h3><p class="muted small">See who won World Bank-financed contracts, at what signed price and against how many bidders. Paid desks open deeper history, sector search, evaluated price ranges and the subcontract radar.</p><div class="btn-row"><a class="btn small alt" href="/awards">Explore Award Radar</a><a class="btn small ghost" href="/compare">Compare Bidfold</a></div></article></div></section>
+<section class="section"><div class="section-head"><span class="eyebrow">Sound familiar?</span><h2>We built Bidfold around the expensive problems.</h2></div><div class="grid">${pains}</div></section>
+<section class="section" id="compare"><div class="section-head"><span class="eyebrow">An honest comparison</span><h2>Tender alerts find the work. Bidfold helps you win it.</h2><p>Most small firms do not lose only because they missed the notice. They lose on paperwork, technical score, or a price set without knowing what wins.</p></div><div class="compare-shell">${compareTable()}</div><div class="btn-row" style="margin-top:18px"><a class="btn small" href="/awards">See who won in your country</a><a class="btn small alt" href="/compare">Read the full comparison</a></div></section>
+<section class="section" id="free"><div class="section-head"><span class="eyebrow">Free for anyone, no sign-up</span><h2>Useful before you ever create an account.</h2><p>Take what helps. Every tool is real, and every formula stays visible.</p></div><div class="grid">${free}</div></section>
+<section class="section" id="plans"><div class="section-head"><span class="eyebrow">Simple packages. Clear promises.</span><h2>When you want more than a tool.</h2><p>Pro is self-serve. Bid Desk and Complete add memos, checks and calls done by a person, inside the time we state.</p></div><div class="plan-grid">${plans}</div></section>
+<section class="section"><div class="help-hero" style="margin:0"><span class="eyebrow">Help Centre · Guides · Videos · Support</span><h2 style="color:#fff">Never left guessing.</h2><p>Step-by-step desk guides, annotated screenshots, captioned walkthrough videos, troubleshooting and a direct line to a person.</p><div class="btn-row"><a class="btn lg" href="/guides" style="background:#fff;color:#3730a3">Open the Help Centre ${icon("arrow")}</a><a class="btn lg alt" href="/start" style="background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.2)">Create your free desk</a></div></div></section>`, { description: "Open tenders from the World Bank, UN agencies, the EU's TED and national portals for the regions you choose, each morning, plus 30 working calculators for tender, customs and safari firms. Free desk, free Monday tender email, done-for-you bid / no-bid memos." });
 }
 
 export function startPage(env, q = {}) {
   const desk = DESKS[q.desk] ? q.desk : "tender_esg";
-  return layout("Get a free Bidfold desk", `<section class="hero"><h1>Get a free desk</h1><p class="lead">We email you a private link to your desk. That link is your login.</p></section>
-<form class="card" id="start-form" style="max-width:620px">
-<label for="f-desk">Desk</label><select id="f-desk" name="desk">${deskOptions(desk)}</select>
-<label for="f-firm">Firm name</label><input id="f-firm" name="firm_name" maxlength="120" required>
-<label for="f-email">Work email</label><input id="f-email" name="email" type="email" maxlength="160" required>
-<div class="row"><div><label for="f-country">Country</label><select id="f-country" name="country_code">${countryOptions(q.country || "")}</select></div>
-<div><label for="f-city">City (optional)</label><input id="f-city" name="city" maxlength="80"></div></div>
-<div class="hide"><label for="f-web">Leave empty</label><input id="f-web" name="website" tabindex="-1" autocomplete="off"></div>
-<p class="small muted">By creating a desk you agree to the <a href="/terms">terms</a>. We use your email for your desk link and desk emails only.</p>
-<button class="btn" type="submit">Email me my desk</button><div id="start-msg" style="margin-top:12px"></div></form>`, { scripts: ["/static/site.js"] });
+  return layout("Get a free Bidfold desk", `<div class="auth-grid"><aside class="auth-aside"><span class="eyebrow">Free desk · no card required</span><h1>Your next opportunity starts <span class="gradient-text">here.</span></h1><p class="lead">Choose your desk and we will email you a private link. That link is your login—simple, portable and easy to rotate.</p><ol class="auth-steps"><li><b>1</b><span><strong>Choose your workflow.</strong><br>Tender, customs/freight/IP, or DMC/safari.</span></li><li><b>2</b><span><strong>Check your inbox.</strong><br>Open the private link we send to your work email.</span></li><li><b>3</b><span><strong>Make the desk yours.</strong><br>Add your assets, regions and first signal.</span></li></ol><div class="auth-points"><span>${icon("check")} Real tools before you pay</span><span>${icon("check")} No automatic feed claims on manual desks</span><span>${icon("check")} Step-by-step Help Centre included</span></div></aside><div class="card auth-card"><span class="eyebrow">Create your workspace</span><h2>Get a free desk</h2><p class="small muted">Already have one? <a href="/lost">Email me my desk link</a>.</p><form id="start-form"><label for="f-desk">Desk</label><select id="f-desk" name="desk">${deskOptions(desk)}</select><label for="f-firm">Firm name</label><input id="f-firm" name="firm_name" maxlength="120" required autocomplete="organization"><label for="f-email">Work email</label><input id="f-email" name="email" type="email" maxlength="160" required autocomplete="email"><div class="form-grid"><div><label for="f-country">Country</label><select id="f-country" name="country_code">${countryOptions(q.country || "")}</select></div><div><label for="f-city">City (optional)</label><input id="f-city" name="city" maxlength="80" autocomplete="address-level2"></div></div><div class="hide"><label for="f-web">Leave empty</label><input id="f-web" name="website" tabindex="-1" autocomplete="off"></div><p class="small muted" style="margin-top:16px">By creating a desk you agree to the <a href="/terms">terms</a>. We use your email for your desk link and desk emails only.</p><button class="btn lg" type="submit" style="width:100%;margin-top:8px">Email me my desk ${icon("arrow")}</button><div id="start-msg" style="margin-top:12px" aria-live="polite"></div></form></div></div>`, { scripts: ["/static/site.js"], description: "Create a free Bidfold desk for tender, customs, freight, IP, DMC or safari work. We email your private login link; no card required." });
 }
 
 export function lostPage() {
-  return layout("Email me my desk link", `<section class="hero"><h1>Lost your desk link?</h1><p class="lead">Enter the email you used. If it has a desk, we email the link again.</p></section>
-<form class="card" id="lost-form" style="max-width:520px"><label for="l-email">Email</label><input id="l-email" name="email" type="email" required>
-<button class="btn" type="submit" style="margin-top:12px">Email me my link</button><div id="lost-msg" style="margin-top:12px"></div></form>`, { scripts: ["/static/site.js"], noindex: true });
+  return layout("Email me my desk link", `<div class="auth-grid"><aside class="auth-aside"><span class="eyebrow">Account recovery</span><h1>Get back to your <span class="gradient-text">desk.</span></h1><p class="lead">Enter the email you used. If it has a desk, we email the private link again.</p><div class="info-box small" style="margin-top:24px">${icon("shield")} <b>Keep the link private.</b><br>It works like a password. If you asked for a fresh link from inside Plan, older links no longer work.</div></aside><div class="card auth-card"><span class="eyebrow">Private link recovery</span><h2>Email me my link</h2><p class="small muted">We will only send a link if the address matches a desk.</p><form id="lost-form"><label for="l-email">Work email</label><input id="l-email" name="email" type="email" required autocomplete="email" placeholder="you@firm.com"><button class="btn lg" type="submit" style="width:100%;margin-top:16px">Email me my link ${icon("arrow")}</button><div id="lost-msg" style="margin-top:12px" aria-live="polite"></div></form><p class="small muted" style="margin-top:20px">Still stuck? <a href="/guides#general-start">Read the private-link guide</a> or use the Help Centre support form.</p></div></div>`, { scripts: ["/static/site.js"], noindex: true });
 }
 
 export function linkProblemPage() {
-  return layout("Desk link needed", `<section class="hero"><h1>This desk needs its private link</h1><p class="lead">Open the link from your Bidfold email. If it stopped working (for example after you asked for a fresh one), request a new link.</p>
-<p><a class="btn" href="/lost">Email me my desk link</a></p></section>`, { noindex: true });
+  return layout("Desk link needed", `<section class="hero"><span class="eyebrow">Private desk access</span><h1>This desk needs its latest private link.</h1><p class="lead">Open the link from your Bidfold email. If it stopped working—for example after you asked for a fresh one—request a new link.</p><div class="btn-row"><a class="btn" href="/lost">Email me my desk link ${icon("arrow")}</a><a class="btn alt" href="/guides#general-start">Read the access guide</a></div></section>`, { noindex: true });
 }
 
 // The desk itself (buyer view) and the read-only sample share one page; desk.js does the rendering.
 export function deskPage(data, opts = {}) {
   const d = DESKS[data.unit.desk];
+  const env = opts.env || {};
   const sample = Boolean(opts.sample);
-  const head = sample
-    ? `<div class="note" style="margin-top:20px"><b>Sample desk.</b> The firm is fictional. ${d.feed ? "The notices below are real, open tenders for the region shown, taken in turn from each source Bidfold reads." : "This desk has no automatic feed yet, so the signals list starts empty."} The calculators work. <a href="/start?desk=${d.id}">Get your own free desk</a>.</div>`
-    : "";
-  return layout(`${sample ? "Sample: " : ""}${d.name} · Bidfold`, `${head}
-<section style="padding-top:22px"><h1 style="font-size:26px">${esc(data.unit.firm_name)}</h1>
-<p class="muted">${esc(d.name)} · ${esc(data.unit.country_name)} · <span class="pill ${data.unit.plan && data.unit.plan !== "free" ? "ok" : ""}">${esc((PLANS[data.unit.plan] || PLANS.free).name)}</span></p></section>
-<div class="tabs" id="tabs"><button data-tab="signals" class="on">Signals</button>${d.feed ? `<button data-tab="awards">Awards</button>` : ""}<button data-tab="calcs">Calculators</button><button data-tab="profile">Assets and keywords</button><button data-tab="sources">Your sources and keys</button><button data-tab="ai">AI key</button><button data-tab="plan">Plan</button><button data-tab="files">Downloads</button></div>
-<section data-pane="signals"><div class="note small">${esc(d.feed_note)}</div>${d.feed ? `<div class="card" id="feed-prefs" style="margin-top:12px"></div>` : ""}<div id="signals-tools" class="row" style="margin:12px 0"></div><div id="signals"></div></section>
-${d.feed ? `<section data-pane="awards" class="hide"><div class="note small">Award Radar: who won World Bank-financed contracts, at what price, against how many bidders. Free desks see their own country for the last 30 days; Pro and above open 18 countries, a full year, sector search, the price range of the evaluated bids and the subcontract radar.</div><div id="awards" style="margin-top:12px"></div></section>` : ""}
-<section data-pane="calcs" class="hide"><p class="muted small">Yellow fields are inputs. Percentages as percentages (15 = 15%). Results are estimates.</p><div id="calcs" class="grid"></div></section>
-<section data-pane="profile" class="hide"><div class="card" id="profile"></div></section>
-<section data-pane="sources" class="hide"><div class="card" id="sources"></div></section>
-<section data-pane="ai" class="hide"><div class="card" id="ai"></div></section>
-<section data-pane="plan" class="hide"><div class="card" id="plan"></div></section>
-<section data-pane="files" class="hide"><div class="card"><h3>Downloads</h3><ul>
-<li><a href="/files/Bidfold-${d.id}-workbook.xlsx">Excel workbook</a> (the same ten calculators, a signals log and an assets sheet)</li>
-<li><a href="/guides/${d.id}">Guide (web page)</a> · <a href="/guides/${d.id}.pdf">Guide (PDF)</a></li>
-${(data.pack || []).length ? `<li><b>Tender Readiness Pack</b> (included in Pro and above): ${data.pack.map((f) => `<a href="/os/${esc(data.unit.unit_id)}/pack/${esc(f)}">${esc(f)}</a>`).join(" · ")}</li>` : ""}</ul></div></section>`,
-  { scripts: ["/static/desk.js"], data: { ...data, sample, providers: AI_PROVIDERS, plans: PLANS,
-    regions: Object.entries(REGIONS).map(([id, r]) => [id, r.label]), sources: SOURCES.map((x) => [x.id, x.short, x.covers, Boolean(x.needs_key)]) }, noindex: true, nav: sample ? undefined : false });
+  const plan = (PLANS[data.unit.plan] || PLANS.free).name;
+  const initials = String(data.unit.firm_name || "B").split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
+  const head = sample ? `<div class="note small app-section"><b>Sample desk · fictional firm.</b> ${d.feed ? "Notices are real open tenders for the region shown, taken in turn from each source Bidfold reads." : "This desk has no automatic feed yet, so the signals list starts empty."} The calculators work. <a href="/start?desk=${d.id}">Get your own free desk</a>.</div>` : "";
+  const items = [
+    ["signals", "Signals", "signal"], ...(d.feed ? [["awards", "Award Radar", "award"]] : []),
+    ["calcs", "Calculators", "calc"], ["profile", "Assets & keywords", "user"],
+    ["sources", "Sources & keys", "key"], ["ai", "AI key", "spark"], ["plan", "Plan", "card"],
+    ["files", "Downloads", "download"], ["help", "Help Centre", "help"],
+  ];
+  const nav = items.map(([id, label, ico]) => `<button type="button" data-tab="${id}" class="${id === "signals" ? "on" : ""}${id === "help" ? " help-nav" : ""}"${id === "signals" ? ' aria-current="page"' : ""}>${icon(ico)}<span>${esc(label)}</span></button>`).join("");
+  const paneHead = (title, copy) => `<div class="app-page-head"><div><h2>${esc(title)}</h2><p>${esc(copy)}</p></div></div>`;
+  const body = `<div class="app-layout"><aside class="app-sidebar"><a class="brand" href="/" aria-label="Bidfold home"><img src="/favicon.svg" alt=""><span class="brand-text">Bidfold<small>WORKSPACE</small></span></a><div class="workspace-card"><span class="workspace-avatar">${esc(initials)}</span><div><b>${esc(data.unit.firm_name)}</b><span>${esc(d.name)}</span></div></div><nav class="app-nav" id="tabs" aria-label="Desk sections">${nav}</nav><div class="sidebar-foot"><span class="pill dark">${esc(plan)}</span><a href="/guides/${d.id}" target="_blank" rel="noopener">Open full desk guide ↗</a><a href="/lost" target="_blank" rel="noopener">Recover a desk link ↗</a><a href="/terms" target="_blank" rel="noopener">Terms &amp; privacy ↗</a></div></aside><div class="app-content"><header class="app-topbar"><div><span class="eyebrow">${esc(d.name)}</span><h1>${esc(data.unit.firm_name)}</h1><p>${esc(data.unit.country_name)}${data.unit.city ? ` · ${esc(data.unit.city)}` : ""} · ${sample ? "Read-only sample" : "Private workspace"}</p></div><div class="app-topbar-actions"><span class="pill ${data.unit.plan && data.unit.plan !== "free" ? "ok" : "neutral"}">${esc(plan)}</span><a class="btn small alt" href="/guides/${d.id}" target="_blank" rel="noopener" aria-label="Open Help Centre">${icon("help")}<span class="desktop-only">Help Centre</span></a></div></header>${head}
+<section class="app-page" data-pane="signals">${paneHead("Opportunity pipeline", d.feed ? "Review open public notices, set your workflow status and keep the original source beside every decision." : "Log and track your own work items. This desk does not claim an automatic feed.")}<div class="note small app-section">${esc(d.feed_note)}</div>${d.feed ? `<div class="card app-section" id="feed-prefs"></div>` : ""}<div id="signals-tools" class="btn-row app-section"></div><div id="signals" class="table-card"></div></section>
+${d.feed ? `<section class="app-page hide" data-pane="awards">${paneHead("Award Radar", "Contract outcomes, signed prices and bidder counts—separate from the open-tender feed.")}<div class="info-box small app-section">Free desks see their own country for the last 30 days; Pro and above open 18 countries, a full year, sector search, evaluated bid ranges and the subcontract radar.</div><div id="awards"></div></section>` : ""}
+<section class="app-page hide" data-pane="calcs">${paneHead("Working calculators", "Enter your own rates and units. Results update live, with the formula beside every output. Estimates, not advice.")}<div id="calcs" class="grid"></div></section>
+<section class="app-page hide" data-pane="profile">${paneHead("Assets & keywords", "Describe your firm so scoring and matching use your actual work, not generic labels.")}<div class="card" id="profile"></div></section>
+<section class="app-page hide" data-pane="sources">${paneHead("Sources & keys", "Review feed preferences and any customer-supplied source credentials. Public sources continue without your key.")}<div class="card" id="sources"></div></section>
+<section class="app-page hide" data-pane="ai">${paneHead("Your AI key", "Optional scoring through your own provider. Bidfold supplies no model and scores nothing without your key.")}<div class="card" id="ai"></div></section>
+<section class="app-page hide" data-pane="plan">${paneHead("Plan & desk access", "Review your package, upgrade options and private-link rotation.")}<div class="card" id="plan"></div></section>
+<section class="app-page hide" data-pane="files">${paneHead("Downloads", "Take your calculators, guides and included readiness files with you.")}<div class="card"><h3>Your desk resources</h3><ul><li><a href="/files/Bidfold-${d.id}-workbook.xlsx">Excel workbook</a> — the same ten calculators, a signals log and an assets sheet.</li><li><a href="/guides/${d.id}">Interactive guide</a> · <a href="/guides/${d.id}.pdf">PDF</a> · <a href="/guides/${d.id}.md">Markdown</a> · <a href="/videos/Bidfold-${d.id}-Guide.mp4" download>Captioned video (MP4)</a></li>${(data.pack || []).length ? `<li><b>Tender Readiness Pack</b> (included in Pro and above): ${data.pack.map((f) => `<a href="/os/${esc(data.unit.unit_id)}/pack/${esc(f)}">${esc(f)}</a>`).join(" · ")}</li>` : ""}</ul><div class="info-box small">Need a walkthrough instead? <button type="button" class="btn small alt" data-help-goto="help">${icon("help")} Open the in-desk Help Centre</button></div></div></section>
+<section class="app-page hide" data-pane="help"><div id="helpbody">${helpPanel(d.id, env)}</div></section>
+<div class="app-footer-note">Bidfold ${esc(VERSION)} · Your private desk link is your login. Never share its token or API keys.</div></div></div>`;
+  return layout(`${sample ? "Sample: " : ""}${d.name} · Bidfold`, body, { app: true, scripts: ["/static/desk.js", "/static/help.js"], data: { ...data, sample, providers: AI_PROVIDERS, plans: PLANS,
+    regions: Object.entries(REGIONS).map(([id, r]) => [id, r.label]), sources: SOURCES.map((x) => [x.id, x.short, x.covers, Boolean(x.needs_key)]) }, noindex: true });
 }
 
-export function guidesIndex() {
-  return layout("Bidfold guides", `<section class="hero"><h1>Guides</h1><p class="lead">How each desk works, what is automatic and what is not.</p></section>
-<div class="grid">${Object.values(DESKS).map((d) => `<div class="card"><h3>${esc(d.name)}</h3><p><a href="/guides/${d.id}">Read the guide</a> · <a href="/guides/${d.id}.pdf">PDF</a> · <a href="/files/Bidfold-${d.id}-workbook.xlsx">Workbook</a></p></div>`).join("")}</div>`);
+function slugId(s) { return String(s || "section").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }
+function groupedBlocks(blocks) {
+  const groups = [];
+  let current = { id: "introduction", title: "", blocks: [] };
+  for (const b of blocks) {
+    if (b.h) {
+      if (current.blocks.length || current.title) groups.push(current);
+      current = { id: b.id || slugId(b.h), title: b.h, blocks: b.p || b.li ? [{ p: b.p, li: b.li }] : [] };
+    } else current.blocks.push(b);
+  }
+  if (current.blocks.length || current.title) groups.push(current);
+  return groups.map((g) => g.id === "introduction" && g.blocks.length ? { ...g, title: "Overview" } : g);
+}
+function renderBlockList(blocks) {
+  let html = "", inList = false;
+  for (const b of blocks) {
+    if (b.li && !inList) { html += "<ul>"; inList = true; }
+    if (!b.li && inList) { html += "</ul>"; inList = false; }
+    if (b.li) html += `<li>${esc(b.li)}</li>`;
+    else if (b.p) html += `<p>${esc(b.p)}</p>`;
+  }
+  if (inList) html += "</ul>";
+  return html;
+}
+function helpSearchHero(title, copy, compact = false) {
+  return `<section class="help-hero"${compact ? ' style="padding:30px;margin:0 0 20px;border-radius:22px"' : ""}><span class="eyebrow">Bidfold Help Centre</span><h1${compact ? ' style="font-size:30px"' : ""}>${esc(title)}</h1><p>${esc(copy)}</p><div class="help-search">${icon("search")}<input type="search" data-help-search placeholder="Search guides, videos and answers…" aria-label="Search Help Centre"><div class="help-count" data-help-count aria-live="polite"></div></div></section>`;
+}
+function supportForm(env, context = "Help Centre") {
+  const uid = slugId(context);
+  const email = String(env.SUPPORT_EMAIL || "");
+  const whatsapp = String(env.SUPPORT_WHATSAPP || "").replace(/\D/g, "");
+  return `<form class="card support-card" data-support-form data-support-email="${esc(email)}" data-context="${esc(context)}"><span class="eyebrow">Direct support</span><h2>Contact a person.</h2><p class="muted small">This form opens a pre-filled message in your email app for you to review and send. <b>Nothing is sent automatically.</b> Include the screen, action, approximate time and expected result; never include passwords, private-link tokens or API keys.</p><div class="form-grid"><div class="field"><label for="support-subject-${uid}">Subject</label><input id="support-subject-${uid}" data-support-subject maxlength="120" minlength="3" required placeholder="A short summary"></div><div class="field"><label for="support-urgency-${uid}">Urgency</label><select id="support-urgency-${uid}" data-support-urgency><option value="normal">Normal · general question</option><option value="high">High · work is blocked</option><option value="low">Low · feedback or suggestion</option></select></div><div class="field full"><label for="support-message-${uid}">What happened? What did you expect?</label><textarea id="support-message-${uid}" data-support-message maxlength="4000" minlength="10" required placeholder="Describe the screen, action, approximate time and result."></textarea></div></div><div class="btn-row" style="margin-top:14px"><button class="btn" type="submit">${icon("mail")} Review &amp; open email</button>${email ? `<a class="btn alt" href="mailto:${esc(email)}">${esc(email)}</a>` : ""}${whatsapp ? `<a class="btn alt" href="https://wa.me/${esc(whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div><div class="support-status" data-support-status aria-live="polite"></div></form>`;
+}
+function videoCard(v) {
+  return `<article class="video-card" data-help-entry><video controls preload="metadata" poster="${esc(v.posterUrl)}" playsinline><source src="${esc(v.url)}" type="video/mp4"><track kind="captions" src="${esc(v.captions)}" srclang="en" label="English" default>Your browser does not support embedded video. <a href="${esc(v.url)}">Download the MP4</a>.</video><div class="video-meta"><span class="video-badge">${icon("play")} Captioned walkthrough</span><h3>${esc(v.title)}</h3><p>${esc(v.description)}</p><a href="${esc(v.url)}" download>Download MP4</a> · <a href="${esc(v.captions)}" download>Captions (.vtt)</a></div></article>`;
+}
+function videoHub(deskId = "") {
+  const specific = deskId ? HELP_VIDEOS.find((v) => v.desk === deskId) : null;
+  const onboarding = HELP_VIDEOS.find((v) => v.id === "onboarding");
+  const videos = deskId ? [specific, onboarding].filter(Boolean) : HELP_VIDEOS;
+  return `<div class="video-grid">${videos.map(videoCard).join("")}</div>`;
+}
+function shotCard(file, title, copy) {
+  const src = `/guides/shots/${file}`;
+  return `<figure class="shot-card" data-help-entry><a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${esc(title)}" loading="lazy"></a><figcaption><b>${esc(title)}</b>${esc(copy)}</figcaption></figure>`;
+}
+function annotatedShots(deskId = "tender_esg") {
+  return `<div class="shot-grid">${shotCard("annotated-start.png", "1 · Create your desk", "Your firm, email, country and desk—then watch for the private link.")}${shotCard(`annotated-${deskId}.png`, "2 · Understand your workspace", "The sidebar, current plan and working area stay oriented around your desk.")}${shotCard("annotated-calculators.png", "3 · Check the arithmetic", "Inputs, live results and the visible formula sit together.")}${shotCard("annotated-help.png", "4 · Find help in context", "Search, videos and portable guides remain inside the desk.")}${shotCard("annotated-support.png", "5 · Contact a person", "Prepare a clear support email without sharing private links or API keys.")}</div>`;
+}
+function faqHtml() {
+  return `<div class="faq">${faqEntries().map(([q, a]) => `<details data-help-entry><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}</div>`;
+}
+function guideDownloads(deskId) {
+  return `<div class="btn-row"><a class="btn small" href="/guides/${deskId}">${icon("book")} HTML guide</a><a class="btn small alt" href="/guides/${deskId}.pdf">${icon("download")} PDF</a><a class="btn small alt" href="/guides/${deskId}.md">${icon("file")} Markdown</a><a class="btn small alt" href="/videos/Bidfold-${deskId}-Guide.mp4" download>${icon("play")} Video</a><a class="btn small alt" href="/files/Bidfold-${deskId}-workbook.xlsx">${icon("download")} Excel workbook</a></div>`;
+}
+
+export function helpPanel(deskId, env = {}) {
+  const d = DESKS[deskId];
+  const groups = groupedBlocks(guideBlocks(deskId, env)).filter((g) => g.title);
+  return `<div data-help-root class="help-panel">${helpSearchHero("How can we help?", `Search the ${esc(d.name)} guide, watch a walkthrough or prepare a support request.`, true)}
+<section class="card app-section" data-help-entry><span class="eyebrow">Quick start</span><h2>Jump back into your work.</h2><p class="muted small">These buttons switch sections without leaving your desk.</p><div class="btn-row"><button class="btn small" data-help-goto="signals">${icon("signal")} Open Signals</button><button class="btn small alt" data-help-goto="calcs">${icon("calc")} Open Calculators</button><button class="btn small alt" data-help-goto="profile">${icon("user")} Assets &amp; keywords</button>${d.feed ? `<button class="btn small alt" data-help-goto="awards">${icon("award")} Award Radar</button>` : ""}<button class="btn small alt" data-help-goto="plan">${icon("card")} Plan &amp; desk link</button></div></section>
+<section class="app-section" data-help-entry><div class="app-page-head"><div><span class="eyebrow">Watch &amp; follow</span><h2>Captioned video walkthroughs</h2><p>Real product screens with narration and downloadable captions. Demonstration data is labelled.</p></div></div>${videoHub(deskId)}</section>
+<section class="card app-section" data-help-entry><span class="eyebrow">Portable formats</span><h2>Take the guide with you.</h2><p class="muted small">Use the interactive page, printable PDF, Markdown source, narrated MP4 or Excel workbook.</p>${guideDownloads(deskId)}</section>
+<section class="app-section" data-help-entry><div class="app-page-head"><div><span class="eyebrow">Annotated product tour</span><h2>See exactly where to click.</h2></div></div>${annotatedShots(deskId)}</section>
+${groups.map((g) => `<article class="card help-entry" id="help-${esc(g.id)}" data-help-entry><h2>${esc(g.title)}</h2>${renderBlockList(g.blocks)}${["signals", "calculators", "profile", "ai", "sources", "plan", "downloads"].includes(g.id) ? `<button class="btn small alt" data-help-goto="${g.id === "calculators" ? "calcs" : g.id === "downloads" ? "files" : g.id}">Open this section ${icon("arrow")}</button>` : ""}</article>`).join("")}
+<article class="card help-entry" data-help-entry><span class="eyebrow">Quick answers</span><h2>Frequently asked questions</h2>${faqHtml()}</article>
+${supportForm(env, `${d.name} desk`)}</div>`;
+}
+
+export function guidesIndex(env = {}) {
+  const general = groupedBlocks(generalHelpBlocks(env)).filter((g) => g.title);
+  const deskCards = Object.values(DESKS).map((d, i) => `<article class="card desk-card ${["", "teal", "amber"][i] || ""}" data-help-entry><div class="desk-icon">${icon(["signal", "globe", "award"][i] || "book")}</div><span class="pill">${d.calculators.length} calculators · ${d.feed ? "daily public feed" : "manual signals"}</span><h3 style="margin-top:14px">${esc(d.name)}</h3><p class="small muted">Setup, every control, formulas, feeds, AI, plans, data and troubleshooting for ${esc(d.audience)}.</p><div class="btn-row card-link"><a class="btn small" href="/guides/${d.id}">Open guide ${icon("arrow")}</a><a class="btn small alt" href="/guides/${d.id}.pdf">PDF</a><a class="btn small ghost" href="/sample/${d.id}">Sample desk</a></div></article>`).join("");
+  return layout("Help Centre · Bidfold", `<div data-help-root>${helpSearchHero("How can we help?", "Step-by-step guides, annotated product screens, captioned videos and direct support—for every Bidfold desk.")}<div class="help-toc"><a href="#desk-guides">Desk guides</a><a href="#video-library">Video library</a><a href="#general-help">Everyday answers</a><a href="#screens">Product tour</a><a href="#faq">FAQ</a><a href="#support">Contact support</a></div>
+<section class="section" id="desk-guides" style="padding-top:22px"><div class="section-head"><span class="eyebrow">Choose your desk</span><h2>Instructions for the work you actually do.</h2><p>Each guide covers setup, every tab, what is automatic, what is manual, portable downloads and troubleshooting.</p></div><div class="grid">${deskCards}</div></section>
+<section class="section" id="video-library"><div class="section-head"><span class="eyebrow">Video library</span><h2>Watch the workflow, not just read about it.</h2><p>Four captioned MP4 walkthroughs with real product screens. Demonstration data is labelled; no production customer data is used.</p></div>${videoHub()}</section>
+<section class="section" id="general-help"><div class="section-head"><span class="eyebrow">Everyday answers</span><h2>The essentials, without the fine-print chase.</h2></div><div class="help-layout"><aside class="help-sidebar"><b>On this page</b>${general.map((g) => `<a href="#${esc(g.id)}">${esc(g.title.split(" · ")[0])}</a>`).join("")}</aside><div class="help-content">${general.map((g) => `<article class="card help-entry" id="${esc(g.id)}" data-help-entry><h2>${esc(g.title)}</h2>${renderBlockList(g.blocks)}</article>`).join("")}</div></div></section>
+<section class="section" id="screens"><div class="section-head"><span class="eyebrow">Annotated product tour</span><h2>See where to click.</h2><p>Numbered callouts identify the important controls. Open any image for a closer look.</p></div>${annotatedShots("tender_esg")}</section>
+<section class="section" id="faq"><div class="section-head"><span class="eyebrow">Quick answers</span><h2>Frequently asked questions</h2></div>${faqHtml()}</section>
+<section class="section" id="support">${supportForm(env, "Public Help Centre")}</section></div>`, { scripts: ["/static/help.js"], description: "Bidfold Help Centre: step-by-step HTML, PDF and Markdown guides, captioned videos, annotated screenshots, FAQs, troubleshooting and direct support for every desk." });
 }
 
 export function guidePage(deskId, env) {
-  const blocks = guideBlocks(deskId, env);
-  let body = "", inList = false;
-  for (const b of blocks) {
-    if (b.li && !inList) { body += "<ul>"; inList = true; }
-    if (!b.li && inList) { body += "</ul>"; inList = false; }
-    body += b.h ? `<h2>${esc(b.h)}</h2>` : b.li ? `<li>${esc(b.li)}</li>` : `<p>${esc(b.p)}</p>`;
-  }
-  if (inList) body += "</ul>";
-  return layout(guideTitle(deskId), `<section class="hero"><h1>${esc(guideTitle(deskId))}</h1><p><a href="/guides/${deskId}.pdf">Download as PDF</a> · <a href="/files/Bidfold-${deskId}-workbook.xlsx">Excel workbook</a> · <a href="/sample/${deskId}">Sample desk</a></p></section><div class="card">${body}</div>`);
+  const d = DESKS[deskId];
+  const groups = groupedBlocks(guideBlocks(deskId, env)).filter((g) => g.title);
+  const video = HELP_VIDEOS.find((v) => v.desk === deskId);
+  const toc = groups.map((g) => `<a href="#${esc(g.id)}">${esc(g.title.replace(/^\d+\.\s*/, ""))}</a>`).join("");
+  return layout(guideTitle(deskId), `<div data-help-root>${helpSearchHero(guideTitle(deskId), `Everything you need to run the ${d.name}: setup, daily workflow, calculators, sources, AI, plans, data and troubleshooting.`)}<div class="card" style="margin-bottom:24px"><b class="small">Choose your format</b><p class="small muted">Interactive HTML, printable PDF, portable Markdown, captioned MP4 and the matching Excel workbook.</p>${guideDownloads(deskId)}</div>
+<div class="help-layout"><aside class="help-sidebar"><b>In this guide</b>${toc}<a href="#walkthrough">${icon("play")} Video walkthrough</a><a href="#screens">${icon("search")} Annotated screens</a><a href="#faq">${icon("help")} FAQs</a><a href="#support">${icon("mail")} Contact support</a><a href="/guides">${icon("arrow")} All Help Centre</a></aside><div class="help-content">
+<section class="app-section" id="walkthrough"><div class="section-head"><span class="eyebrow">Narrated &amp; captioned</span><h2>Video walkthrough</h2><p>Follow the real workspace with demonstration data. Download the MP4 or captions for offline use.</p></div>${video ? videoCard(video) : ""}</section>
+<section class="app-section" id="screens"><div class="section-head"><span class="eyebrow">Visual reference</span><h2>Annotated product screens</h2></div>${annotatedShots(deskId)}</section>
+${groups.map((g) => `<article class="card help-entry" id="${esc(g.id)}" data-help-entry><h2>${esc(g.title)}</h2>${renderBlockList(g.blocks)}</article>`).join("")}
+<article class="card help-entry" id="faq"><span class="eyebrow">Quick answers</span><h2>Frequently asked questions</h2>${faqHtml()}</article>
+<div id="support">${supportForm(env, `${d.name} guide`)}</div>
+</div></div></div>`, { scripts: ["/static/help.js"], description: `${guideTitle(deskId)}: setup, signals, ${d.calculators.length} calculators, optional AI scoring, plans, downloads, privacy and troubleshooting in HTML, PDF, Markdown and video.` });
 }
 
 export function termsPage(env) {
@@ -206,9 +248,9 @@ export function adminLoginPage(msg = "") {
 }
 
 export function adminShell() {
-  return layout("Bidfold console", `<div class="tabs" id="tabs" style="margin-top:20px"><button data-tab="replies" class="on">Warm replies</button><button data-tab="overview">Overview</button><button data-tab="desks">Desks</button><button data-tab="orders">Orders</button><button data-tab="leads">Leads</button><button data-tab="mail">Mail</button><button data-tab="posting">Posting</button><button data-tab="setup">Setup</button>
-<form method="post" action="/admin/logout" style="margin-left:auto"><button class="btn small alt" type="submit">Log out</button></form></div>
-<div id="pane"></div>`, { scripts: ["/static/console.js"], noindex: true, nav: false });
+  const items = [["replies", "Warm replies", "mail"], ["overview", "Overview", "grid"], ["desks", "Desks", "user"], ["orders", "Orders", "card"], ["leads", "Leads", "search"], ["mail", "Mail", "mail"], ["posting", "Posting", "globe"], ["setup", "Setup", "settings"]];
+  const nav = items.map(([id, label, ico]) => `<button type="button" data-tab="${id}" class="${id === "replies" ? "on" : ""}"${id === "replies" ? ' aria-current="page"' : ""}>${icon(ico)}<span>${esc(label)}</span></button>`).join("");
+  return layout("Bidfold owner console", `<div class="app-layout"><aside class="app-sidebar"><a class="brand" href="/" aria-label="Bidfold home"><img src="/favicon.svg" alt=""><span class="brand-text">Bidfold<small>OWNER CONSOLE</small></span></a><div class="workspace-card"><span class="workspace-avatar">BO</span><div><b>Bidfold Operations</b><span>Authenticated owner session</span></div></div><nav class="app-nav" id="tabs" aria-label="Owner console sections">${nav}</nav><div class="sidebar-foot"><span class="pill dark">Owner access</span><a href="/" target="_blank" rel="noopener">View public site ↗</a><a href="/guides" target="_blank" rel="noopener">Customer Help Centre ↗</a></div></aside><div class="app-content"><header class="app-topbar"><div><span class="eyebrow">Owner operations</span><h1>Command centre</h1><p>Desks, delivery, mail, leads and publishing in one focused workspace.</p></div><div class="app-topbar-actions"><span class="owner-badge"><span class="dot"></span> Authenticated</span><form class="logout-form" method="post" action="/admin/logout"><button class="btn small alt" type="submit">${icon("logout")}<span class="desktop-only">Log out</span></button></form></div></header><div id="pane" class="console-pane"></div><div class="app-footer-note">Owner actions are authenticated and audited. Handle private desk and order links carefully.</div></div></div>`, { app: true, scripts: ["/static/console.js"], noindex: true });
 }
 
 // ---------------------------------------------------------------- free cheat sheets
@@ -347,7 +389,7 @@ export function plansPage(env) {
   return layout("Bidfold packages and prices", `<section class="hero"><h1>Four packages. One honest price each.</h1>
 <p class="lead">Free is a real desk, not a demo. Pro adds the depth that wins bids. Bid Desk puts a person on your bids every month. ${esc(ALL_IN_ONE)} is every feature Bidfold has, with nothing held back: ${esc(PLANS.complete.price)}.</p>
 <p><a class="btn" href="/start">Start free</a> <a class="btn alt" href="/calculators">Try the 30 calculators</a></p></section>
-<div class="grid">${cards}</div>
+<div class="plan-grid">${cards}</div>
 <h2>Side by side</h2><div class="card" style="overflow-x:auto"><table class="compare">${head}${rows}</table></div>
 <h2>How payment works</h2><div class="card small">
 <p>Checkout is Whop, in US dollars, monthly. Use the same email as your desk: paid access follows verified Whop payment and membership events. Cancelling at period end keeps access until the paid period ends; cancelling a past-due membership ends access immediately. Other cancellations and expiry follow Whop’s authoritative membership state.</p>

@@ -82,14 +82,30 @@ export function deskApp(CALC) {
   }
   function fail(e) { if (e && e.message !== "sample") toast(e.message); }
 
-  // tabs
+  // Tabs and contextual links from the in-desk Help Centre.
   var tabs = document.getElementById("tabs");
+  function showTab(name, focus) {
+    var t = tabs.querySelector('button[data-tab="' + name + '"]');
+    if (!t) return;
+    tabs.querySelectorAll("button[data-tab]").forEach(function (b) {
+      var on = b === t;
+      b.classList.toggle("on", on);
+      if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    });
+    document.querySelectorAll("[data-pane]").forEach(function (p) { p.classList.toggle("hide", p.getAttribute("data-pane") !== name); });
+    if (name === "awards" && !awardsLoaded) loadAwards();
+    if (focus) t.focus();
+    window.scrollTo(0, 0);
+  }
   tabs.addEventListener("click", function (e) {
     var t = e.target.closest("button[data-tab]");
-    if (!t) return;
-    tabs.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b === t); });
-    document.querySelectorAll("[data-pane]").forEach(function (p) { p.classList.toggle("hide", p.getAttribute("data-pane") !== t.getAttribute("data-tab")); });
-    if (t.getAttribute("data-tab") === "awards" && !awardsLoaded) loadAwards();
+    if (t) showTab(t.getAttribute("data-tab"), false);
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-help-goto]");
+    if (!b) return;
+    e.preventDefault();
+    showTab(b.getAttribute("data-help-goto"), true);
   });
 
   // ---- award radar
@@ -199,22 +215,22 @@ export function deskApp(CALC) {
   function renderSignals() {
     var box = clear(document.getElementById("signals"));
     var list = D.signals || [];
-    if (!list.length) { box.appendChild(el("p", { class: "muted", text: D.unit.feed ? "No open notices yet for your regions. New ones are read once a day; you can add regions above." : "No signals yet. Add the first one with \"Add a signal\"." })); return; }
+    if (!list.length) { box.appendChild(el("div", { class: "empty", text: D.unit.feed ? "No open notices yet for your regions. New ones are read once a day; you can add regions above." : "No signals yet. Add the first one with \"Add a signal\"." })); return; }
     var tb = el("tbody");
     list.forEach(function (s) {
-      var sel = el("select", { "aria-label": "Status", on: { change: function () { api("signal_status", { id: s.id, status: sel.value }).then(function () { s.status = sel.value; toast("Saved"); }).catch(fail); } } },
+      var sel = el("select", { class: "status-select status-" + s.status, "aria-label": "Status for " + s.title, on: { change: function () { api("signal_status", { id: s.id, status: sel.value }).then(function () { s.status = sel.value; sel.className = "status-select status-" + sel.value; toast("Saved"); }).catch(fail); } } },
         STAT.map(function (x) { var o = el("option", { value: x, text: x }); if (x === s.status) o.selected = true; return o; }));
       var title = s.url ? el("a", { href: s.url, target: "_blank", rel: "noopener", text: s.title }) : el("span", { text: s.title });
       var scoreCell = s.score === null || s.score === undefined
         ? el("span", { class: "muted small", text: "not scored" })
         : el("div", {}, [el("span", { class: "score " + (s.score >= 60 ? "hi" : "lo"), text: String(s.score) }), el("div", { class: "small", text: s.score_why }), s.next_step ? el("div", { class: "small muted", text: "Next: " + s.next_step }) : null]);
-      var del = s.source === "manual" ? el("button", { class: "btn small alt", text: "Delete", on: { click: function () { if (!confirm("Delete this signal?")) return; api("signal_delete", { id: s.id }).then(function () { D.signals = D.signals.filter(function (x) { return x.id !== s.id; }); renderSignals(); }).catch(fail); } } }) : null;
+      var del = s.source === "manual" ? el("button", { class: "btn small danger", text: "Delete", on: { click: function () { if (!confirm("Delete this signal?")) return; api("signal_delete", { id: s.id }).then(function () { D.signals = D.signals.filter(function (x) { return x.id !== s.id; }); renderSignals(); }).catch(fail); } } }) : null;
       tb.appendChild(el("tr", {}, [
-        el("td", {}, [title, el("div", { class: "small muted", text: [sourceName(s.source), s.org, s.kind].filter(Boolean).join(" · ") }), s.contact ? el("div", { class: "small", text: "Contact in notice: " + s.contact }) : null, s.notes ? el("div", { class: "small", text: s.notes }) : null]),
-        el("td", { text: s.country || "" }),
-        el("td", {}, [el("div", { text: s.deadline || "" }), el("div", { class: "small muted", text: daysLeft(s.deadline) })]),
-        el("td", {}, [scoreCell]),
-        el("td", {}, [sel, del]),
+        el("td", { "data-label": "Signal" }, [title, el("div", { class: "small muted", text: [sourceName(s.source), s.org, s.kind].filter(Boolean).join(" · ") }), s.contact ? el("div", { class: "small", text: "Contact in notice: " + s.contact }) : null, s.notes ? el("div", { class: "small", text: s.notes }) : null]),
+        el("td", { "data-label": "Country", text: s.country || "" }),
+        el("td", { "data-label": "Deadline" }, [el("div", { text: s.deadline || "" }), el("div", { class: "small muted", text: daysLeft(s.deadline) })]),
+        el("td", { "data-label": "AI score" }, [scoreCell]),
+        el("td", { "data-label": "Status" }, [sel, del]),
       ]));
     });
     box.appendChild(el("table", {}, [el("thead", {}, [el("tr", {}, ["Signal", "Country", "Deadline", "AI score (your key)", "Status"].map(function (h) { return el("th", { text: h }); }))]), tb]));
@@ -258,7 +274,7 @@ export function deskApp(CALC) {
       var card = el("div", { class: "card calc" }, [el("h3", { text: c.id + " · " + c.title }), el("p", { class: "small muted", text: c.what })]);
       c.inputs.forEach(function (inp) {
         var id = c.id + "-" + inp[0];
-        var input = el("input", { id: id, type: inp[2] === "date" ? "date" : "number", step: "any", style: "background:#fff7d6", value: inp[2] === "date" ? "" : String(inp[3]) });
+        var input = el("input", { id: id, class: "calc-input", type: inp[2] === "date" ? "date" : "number", step: "any", value: inp[2] === "date" ? "" : String(inp[3]) });
         input.addEventListener("input", function () { vals[inp[0]] = input.value; update(); });
         card.appendChild(el("label", { for: id, text: inp[1] + (inp[2] === "pct" ? " (%)" : "") }));
         card.appendChild(input);
@@ -307,7 +323,7 @@ export function deskApp(CALC) {
     box.appendChild(el("label", { for: "a-prov", text: "Provider" })); box.appendChild(prov);
     box.appendChild(help); showHelp();
     box.appendChild(el("label", { for: "a-key", text: "API key" })); box.appendChild(key);
-    var row = el("div", { class: "row", style: "margin-top:10px" });
+    var row = el("div", { class: "btn-row", style: "margin-top:10px" });
     row.appendChild(el("button", { class: "btn", text: "Save", on: { click: function () { api("ai_save", { provider: prov.value, key: key.value }).then(function (j) { D.unit = j.unit; key.value = ""; renderAi(); toast("Key saved"); }).catch(fail); } } }));
     row.appendChild(el("button", { class: "btn alt", text: "Test", on: { click: function () { api("ai_test").then(function (j) { toast("The key works (" + j.model + ")"); }).catch(fail); } } }));
     if (D.unit.ai_configured) row.appendChild(el("button", { class: "btn danger", text: "Remove", on: { click: function () { api("ai_remove").then(function (j) { D.unit = j.unit; renderAi(); toast("Key removed"); }).catch(fail); } } }));
@@ -437,8 +453,8 @@ export function consoleApp() {
   function table(heads, rows) {
     return el("table", {}, [el("thead", {}, [el("tr", {}, heads.map(function (h) { return el("th", { text: h }); }))]), el("tbody", {}, rows)]);
   }
-  function input(id, label, attrs) { var i = el(attrs && attrs.tag === "textarea" ? "textarea" : "input", Object.assign({ id: id }, attrs || {})); i.removeAttribute("tag"); return [el("label", { for: id, text: label }), i]; }
-  function select(id, label, opts, val) { return [el("label", { for: id, text: label }), el("select", { id: id }, opts.map(function (o) { var x = el("option", { value: o[0], text: o[1] }); if (o[0] === val) x.selected = true; return x; }))]; }
+  function input(id, label, attrs) { var i = el(attrs && attrs.tag === "textarea" ? "textarea" : "input", Object.assign({ id: id }, attrs || {})); i.removeAttribute("tag"); return el("div", { class: "field" }, [el("label", { for: id, text: label }), i]); }
+  function select(id, label, opts, val) { return el("div", { class: "field" }, [el("label", { for: id, text: label }), el("select", { id: id }, opts.map(function (o) { var x = el("option", { value: o[0], text: o[1] }); if (o[0] === val) x.selected = true; return x; }))]); }
   function v(id) { var n = document.getElementById(id); return n ? (n.type === "checkbox" ? n.checked : n.value) : ""; }
   var META = null;
   var pane = document.getElementById("pane");
@@ -467,15 +483,20 @@ export function consoleApp() {
     desks: function () {
       return api("units").then(function (j) {
         clear(pane);
-        pane.appendChild(card("Create a desk", [].concat(
+        var createFields = el("div", { class: "form-grid" }, [
           input("u-firm", "Firm name", { maxlength: "120" }), input("u-email", "Email", { type: "email" }),
-          select("u-desk", "Desk", META.desks, "tender_esg"), select("u-cc", "Country", META.countries, "KE"), input("u-city", "City", {}),
-          input("u-assets", "What they offer (optional)", { tag: "textarea", maxlength: "3000" }), input("u-keywords", "Keywords, comma separated (optional)", { maxlength: "500" }),
-          [el("label", {}, [el("input", { id: "u-send", type: "checkbox", style: "width:auto", checked: true }), " Email the desk link to them"]),
-            el("button", { class: "btn", style: "margin-top:10px", text: "Create", on: { click: function () {
-              api("units/create", { firm_name: v("u-firm"), email: v("u-email"), desk: v("u-desk"), country_code: v("u-cc"), city: v("u-city"), assets: v("u-assets"), keywords: v("u-keywords"), send_email: v("u-send") })
-                .then(function (r) { return views.desks().then(function () { pane.prepend(el("div", { class: "ok-box" }, [r.existing ? "Existing desk. Link: " : "Created. Link: ", el("a", { href: r.link, target: "_blank", rel: "noopener", text: r.link }), r.emailed ? " (emailed)" : " (not emailed)"])); }); }).catch(fail);
-            } } })])));
+          select("u-desk", "Desk", META.desks, "tender_esg"), select("u-cc", "Country", META.countries, "KE"),
+          input("u-city", "City", {}), input("u-keywords", "Keywords, comma separated (optional)", { maxlength: "500" }),
+          el("div", { class: "full" }, [input("u-assets", "What they offer (optional)", { tag: "textarea", maxlength: "3000" })]),
+        ]);
+        var createAction = el("div", { class: "btn-row", style: "margin-top:16px" }, [
+          el("label", { class: "check" }, [el("input", { id: "u-send", type: "checkbox", checked: true }), " Email the desk link to them"]),
+          el("button", { class: "btn", text: "Create", on: { click: function () {
+            api("units/create", { firm_name: v("u-firm"), email: v("u-email"), desk: v("u-desk"), country_code: v("u-cc"), city: v("u-city"), assets: v("u-assets"), keywords: v("u-keywords"), send_email: v("u-send") })
+              .then(function (r) { return views.desks().then(function () { pane.prepend(el("div", { class: "ok-box" }, [r.existing ? "Existing desk. Link: " : "Created. Link: ", el("a", { href: r.link, target: "_blank", rel: "noopener", text: r.link }), r.emailed ? " (emailed)" : " (not emailed)"])); }); }).catch(fail);
+          } } }),
+        ]);
+        pane.appendChild(card("Create a desk", [el("p", { class: "small muted", text: "Provision a customer workspace and choose whether to email its private link." }), createFields, createAction]));
         var rows = (j.units || []).map(function (u) {
           return el("tr", {}, [
             el("td", {}, [el("b", { text: u.firm_name }), el("div", { class: "small muted", text: u.email })]),
@@ -483,7 +504,7 @@ export function consoleApp() {
             el("td", { class: "small", text: "signals " + u.signals + " · key " + (u.ai_configured ? "yes" : "no") }), el("td", { class: "small", text: (u.last_seen || "never").slice(0, 10) }),
             el("td", {}, [
               el("button", { class: "btn small alt", text: "Link", on: { click: function () { api("units/link", { unit_id: u.unit_id }).then(function (r) { prompt("Desk link (private):", r.link); }).catch(fail); } } }), " ",
-              ...select(`u-plan-${u.unit_id}`, "Plan", META.plans, u.plan),
+              select(`u-plan-${u.unit_id}`, "Plan", META.plans, u.plan),
               el("button", { class: "btn small alt", text: "Save plan", on: { click: function () { api("units/update", { unit_id: u.unit_id, plan: v(`u-plan-${u.unit_id}`) }).then(views.desks).catch(fail); } } }), " ",
               el("button", { class: "btn small alt", text: u.suspended ? "Unsuspend" : "Suspend", on: { click: function () { api("units/update", { unit_id: u.unit_id, suspended: !u.suspended }).then(views.desks).catch(fail); } } }), " ",
               el("button", { class: "btn small danger", text: "Delete", on: { click: function () { if (confirm("Delete " + u.firm_name + " and all its signals?")) api("units/delete", { unit_id: u.unit_id }).then(views.desks).catch(fail); } } }),
@@ -628,7 +649,7 @@ export function consoleApp() {
   };
   var tabs = document.getElementById("tabs");
   function show(name) {
-    tabs.querySelectorAll("button[data-tab]").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-tab") === name); });
+    tabs.querySelectorAll("button[data-tab]").forEach(function (b) { var on = b.getAttribute("data-tab") === name; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
     clear(pane).appendChild(el("p", { class: "muted", text: "Loading…" }));
     views[name]().catch(function (e) { clear(pane).appendChild(el("div", { class: "err-box", text: e.message })); });
   }
@@ -661,7 +682,7 @@ export function calcApp(CALC) {
     }
     c.inputs.forEach(function (inp) {
       vals[inp[0]] = inp[3];
-      var input = el("input", { type: inp[2] === "date" ? "date" : (inp[2] === "text" ? "text" : "number"), step: "any", value: inp[2] === "date" ? "" : String(inp[3] === undefined ? "" : inp[3]) });
+      var input = el("input", { class: "calc-input", type: inp[2] === "date" ? "date" : (inp[2] === "text" ? "text" : "number"), step: "any", value: inp[2] === "date" ? "" : String(inp[3] === undefined ? "" : inp[3]) });
       input.addEventListener("input", function () { vals[inp[0]] = input.value; update(); });
       card.appendChild(el("label", { text: inp[1] + (inp[2] === "pct" ? " (%)" : "") }));
       card.appendChild(input);
@@ -670,5 +691,65 @@ export function calcApp(CALC) {
     card.appendChild(outs);
     card.appendChild(el("div", { class: "small muted", style: "margin-top:8px" }, [el("span", { text: "Formulas: " }), el("span", { class: "f", text: c.outs.map(function (o) { return o[0] + " = " + o[1]; }).join(" · ") })]));
     host.appendChild(card);
+  });
+}
+
+// Help Centre search and honest, user-reviewed support email handoff.
+// This function is serialised and served from /static/help.js; keep it self-contained.
+export function helpApp() {
+  function showStatus(form, message, ok) {
+    var box = form.querySelector("[data-support-status]");
+    if (!box) return;
+    box.className = "support-status small " + (ok ? "info-box" : "err-box");
+    box.textContent = message;
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-help-root]"), function (root) {
+    var all = Array.prototype.slice.call(root.querySelectorAll("[data-help-entry]"));
+    // Filter leaf resources, not containers that also hold video or FAQ cards.
+    var entries = all.filter(function (entry) { return !entry.querySelector("[data-help-entry]"); });
+    var empty = document.createElement("div");
+    empty.className = "empty";
+    empty.hidden = true;
+    empty.textContent = "No guides, videos or answers match that search. Try a shorter term, or contact support below.";
+    var hero = root.querySelector(".help-hero");
+    if (hero && hero.parentNode === root) root.insertBefore(empty, hero.nextSibling);
+    else root.insertBefore(empty, root.firstChild);
+    function filter() {
+      var input = root.querySelector("[data-help-search]");
+      var q = input ? input.value.trim().toLowerCase() : "";
+      var terms = q.split(/\s+/).filter(Boolean);
+      var shown = 0;
+      entries.forEach(function (entry) {
+        var haystack = entry.textContent.toLowerCase();
+        var match = !terms.length || terms.every(function (term) { return haystack.indexOf(term) >= 0; });
+        entry.hidden = !match;
+        if (match) shown += 1;
+      });
+      empty.hidden = shown > 0;
+      Array.prototype.forEach.call(root.querySelectorAll("[data-help-count]"), function (count) {
+        count.textContent = q ? shown + " of " + entries.length + " resources match ‘" + input.value.trim() + "’" : entries.length + " guides, videos and answers · search uses this page only";
+      });
+    }
+    Array.prototype.forEach.call(root.querySelectorAll("[data-help-search]"), function (input) { input.addEventListener("input", filter); input.addEventListener("search", filter); });
+    filter();
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-support-form]"), function (form) {
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var email = String(form.getAttribute("data-support-email") || "").trim();
+      var subject = String((form.querySelector("[data-support-subject]") || {}).value || "").trim();
+      var message = String((form.querySelector("[data-support-message]") || {}).value || "").trim();
+      var urgency = String((form.querySelector("[data-support-urgency]") || {}).value || "normal");
+      var context = String(form.getAttribute("data-context") || "Bidfold Help Centre");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showStatus(form, "Support email is not configured here. Reply to any Bidfold email instead; do not include private keys or link tokens.", false); return; }
+      if (subject.length < 3 || message.length < 10) { showStatus(form, "Add a short subject and at least a sentence describing what happened and what you expected.", false); return; }
+      var body = "Context: " + context + "\nUrgency: " + urgency + "\n\n" + message + "\n\n---\nPrepared in the Bidfold Help Centre for your review. Private-link tokens and API keys are intentionally not included.";
+      var url = "mailto:" + email + "?subject=" + encodeURIComponent("[Bidfold support] " + subject) + "&body=" + encodeURIComponent(body);
+      var handoff = new CustomEvent("bidfold:support", { bubbles: true, composed: true, cancelable: true, detail: { url: url, subject: subject, context: context, urgency: urgency } });
+      if (form.dispatchEvent(handoff)) {
+        showStatus(form, "Opening your email app with a pre-filled draft. Review it and press send there; Bidfold has not sent anything automatically.", true);
+        window.location.href = url;
+      } else showStatus(form, "Your support draft was prepared for this page’s connected handler. Review it before sending; Bidfold has not sent anything automatically.", true);
+    });
   });
 }

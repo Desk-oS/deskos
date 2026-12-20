@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "videos": [
+    {
+      "id": "onboarding",
+      "title": "Welcome to Bidfold",
+      "description": "Create a desk, learn the workspace and choose your first workflow.",
+      "file": "Bidfold-Onboarding-Guide.mp4",
+      "captions": "Bidfold-Onboarding-Guide.vtt",
+      "poster": "/guides/shots/poster-onboarding.png",
+      "duration_seconds": 71.9,
+      "size_bytes": 891186,
+      "sha256": "b29be19826bc1479b530dd5b8d353c0bc71de8ec55fee58c8d517656f3382ee4",
+      "narration_sha256": "d157c0461428b66e233cf04cdca197a7abbad72a92c427f6ddbd1222c3ba726d",
+      "slides": 5
+    },
+    {
+      "id": "tender_esg",
+      "title": "Tender & donor ESG desk",
+      "description": "Follow public notices, review awards, score opportunities and prepare a bid decision.",
+      "file": "Bidfold-tender_esg-Guide.mp4",
+      "captions": "Bidfold-tender_esg-Guide.vtt",
+      "poster": "/guides/shots/poster-tender_esg.png",
+      "duration_seconds": 78.83,
+      "size_bytes": 912497,
+      "sha256": "1fbc1b763c9f274e2616e195ca86f769e5d4ab687026443ddcec03053063ce07",
+      "narration_sha256": "c15f9733c0ff7c0e8f2ec432382c33949d7e24c014fe33a442fcd6bdba3ae7c9",
+      "slides": 5
+    },
+    {
+      "id": "customs_ip",
+      "title": "Customs, freight & IP desk",
+      "description": "Use landed-cost, duty, demurrage and IP instruments with your own rates.",
+      "file": "Bidfold-customs_ip-Guide.mp4",
+      "captions": "Bidfold-customs_ip-Guide.vtt",
+      "poster": "/guides/shots/poster-customs_ip.png",
+      "duration_seconds": 64.37,
+      "size_bytes": 750688,
+      "sha256": "5ce2cd65d3cab0a2bbe4b994abb25f0aa4b505cd3241c0533f53359e76afc882",
+      "narration_sha256": "879131d169fafc73719f57d5ea1828b61c7662cb39444511172062ee1bac4e8a",
+      "slides": 4
+    },
+    {
+      "id": "dmc_b2b",
+      "title": "DMC & safari desk",
+      "description": "Price travel with commission, park fees, payload and currency buffers in view.",
+      "file": "Bidfold-dmc_b2b-Guide.mp4",
+      "captions": "Bidfold-dmc_b2b-Guide.vtt",
+      "poster": "/guides/shots/poster-dmc_b2b.png",
+      "duration_seconds": 60.83,
+      "size_bytes": 716450,
+      "sha256": "79282d8f1348080a345ad3aa5801cb5f77a6deccb4524703ae08c37ab285c99d",
+      "narration_sha256": "1b072e5ac8794641a40a0299db4949ed91aa3fac8e8dc2ea53c19bd2b3c90900",
+      "slides": 4
+    }
+  ]
+}

@@ -3,10 +3,11 @@
 // the buyer's own key; leads come from public OpenStreetMap listings.
 import { AI_PROVIDERS, ALL_IN_ONE, BRAND, DESKS, ENTITLEMENTS, FEED, PLAN_RANK, PLANS, PRODUCTS, REGIONS, SELLABLE, SIGNAL_LIMIT, SOURCES, VERSION, atLeast, can, countryName, regionOf, sourceShort } from "./catalog.js";
 import { makeCalc } from "./calc.js";
-import { calcApp, consoleApp, deskApp, siteApp } from "./client.js";
+import { serveVideoAsset } from "./media.js";
+import { calcApp, consoleApp, deskApp, helpApp, siteApp } from "./client.js";
 import { AiError, scoreSignals, testKey } from "./ai.js";
 import { BYOK_SOURCES, cleanRegions, cleanSources, countryNotices, deliverAll, deliverByok, deliverOne, harvestCounts, harvestState, regionNotices, removeUnitSourceKey, saveUnitSourceKey, testByokKey, unitRegions, unitSourceKeys, unitSources } from "./feeds.js";
-import { guideBlocks, guideTitle } from "./guides.js";
+import { guideBlocks, guideMarkdown, guideTitle } from "./guides.js";
 import { hunt, huntPairs, replenish } from "./hunt.js";
 import {
   audit, clientIp, clip, deskKey, getCookie, hmacHex, html, isEmail, json, maskKey, meterAdd, meterGet, meterTake,
@@ -51,6 +52,7 @@ const STATIC_JS = {
   "/static/desk.js": () => `${NAME_SHIM}(${deskApp.toString()})((${makeCalc.toString()})());`,
   "/static/console.js": () => `${NAME_SHIM}(${consoleApp.toString()})();`,
   "/static/calc.js": () => `${NAME_SHIM}(${calcApp.toString()})((${makeCalc.toString()})());`,
+  "/static/help.js": () => `${NAME_SHIM}(${helpApp.toString()})();`,
 };
 
 // ---------------------------------------------------------------- helpers
@@ -1119,6 +1121,8 @@ async function sampleData(env, desk) {
 // ---------------------------------------------------------------- router
 export default {
   async fetch(request, env, ctx) {
+    // Only MP4s need the Worker-first asset route configured in wrangler.toml.
+    if (/^\/videos\/[^/]+\.mp4$/.test(new URL(request.url).pathname)) return serveVideoAsset(request, env);
     // HEAD (uptime monitors, link checkers) is answered like GET, without a body.
     if (request.method === "HEAD") {
       const r = await route(new Request(request.url, { method: "GET", headers: request.headers }), env, ctx);
@@ -1164,14 +1168,18 @@ async function route(request, env, ctx) {
         // Old workbook links (already in inboxes) keep working, under the new names.
         const legacyFile = /^\/files\/DeskOS-(.+)$/.exec(path);
         if (legacyFile) return new Response(null, { status: 301, headers: { Location: `/files/Bidfold-${legacyFile[1]}`, "Cache-Control": "public, max-age=86400" } });
-        if (path === "/guides") return html(guidesIndex(), 200, { "Cache-Control": "public, max-age=300" });
-        const g = /^\/guides\/([a-z0-9_]+)(\.pdf)?$/.exec(path);
+        if (path === "/help") return new Response(null, { status: 308, headers: { Location: "/guides", "Cache-Control": "public, max-age=86400" } });
+        const helpDesk = /^\/help\/([a-z0-9_]+)$/.exec(path);
+        if (helpDesk && DESKS[helpDesk[1]]) return new Response(null, { status: 308, headers: { Location: `/guides/${helpDesk[1]}`, "Cache-Control": "public, max-age=86400" } });
+        if (path === "/guides") return html(guidesIndex(env), 200, { "Cache-Control": "public, max-age=300" });
+        const g = /^\/guides\/([a-z0-9_]+)(\.pdf|\.md)?$/.exec(path);
         if (g && DESKS[g[1]]) {
-          if (g[2]) return new Response(buildPdf(guideTitle(g[1]), guideBlocks(g[1], env)), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="Bidfold-guide-${g[1]}.pdf"`, "Cache-Control": "public, max-age=3600" } });
+          if (g[2] === ".pdf") return new Response(buildPdf(guideTitle(g[1]), guideBlocks(g[1], env)), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="Bidfold-guide-${g[1]}.pdf"`, "Cache-Control": "public, max-age=3600" } });
+          if (g[2] === ".md") return text(guideMarkdown(g[1], env), 200, { "Content-Type": "text/markdown; charset=utf-8", "Content-Disposition": `inline; filename="Bidfold-guide-${g[1]}.md"`, "Cache-Control": "public, max-age=3600" });
           return html(guidePage(g[1], env), 200, { "Cache-Control": "public, max-age=300" });
         }
         const s = /^\/sample\/([a-z0-9_]+)$/.exec(path);
-        if (s && DESKS[s[1]]) return html(deskPage(await sampleData(env, s[1]), { sample: true }), 200, { "Cache-Control": "public, max-age=600" });
+        if (s && DESKS[s[1]]) return html(deskPage(await sampleData(env, s[1]), { sample: true, env }), 200, { "Cache-Control": "public, max-age=600" });
         if (path === "/unsubscribe") return unsubscribe(env, url);
         if (path === "/free") return html(freeHub(env), 200, { "Cache-Control": "public, max-age=600" });
         const fp = /^\/free\/([a-z-]+)(\.pdf)?$/.exec(path);
@@ -1334,7 +1342,7 @@ async function route(request, env, ctx) {
           return html(deskPage({ unit: unitView(unit, { hint: maskKey(key), sources: await unitSources(env, unit) }), signals: await signalsOf(env, unitId), calculators: DESKS[unit.desk].calculators,
             whop_url: checkoutUrl(env, can(unit.plan, "readiness_pack") ? "complete" : "pro"), upgrade: Object.keys(PLANS).filter((id) => id !== "free" && (PLAN_RANK[id] || 0) > (PLAN_RANK[unit.plan] || 0)).map((id) => ({ id, name: PLANS[id].name, price: PLANS[id].price, url: checkoutUrl(env, id) })),
             services: deskServices(env), pack: can(unit.plan, "readiness_pack") ? packList() : [],
-            byok: await unitSourceKeys(env, unit), byok_specs: Object.values(BYOK_SOURCES) }));
+            byok: await unitSourceKeys(env, unit), byok_specs: Object.values(BYOK_SOURCES) }, { env }));
         }
         if (method === "GET" && dm[2] && dm[2].startsWith("pack/")) {
           // The Tender Readiness Pack is included in Pro and every higher tier.
