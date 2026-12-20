@@ -8,7 +8,7 @@ import { countryNotices } from "./feeds.js";
 import { awardStats } from "./awards.js";
 import { buildPdf } from "./pdf.js";
 import { FREE_PAGES } from "./free.js";
-import { clip, hmacHex, nowIso, publicUrl } from "./lib.js";
+import { clip, hmacHex, isEmail, nowIso, publicUrl } from "./lib.js";
 import * as mail from "./mail.js";
 import { ImapSession, imapDate, quote } from "./imap.js";
 import { classifyInbound, isStop as _sharedIsStop } from "./inbound.js";
@@ -445,7 +445,27 @@ export function supportLine(env) {
   return parts.length ? `Questions: ${parts.join(" or ")}, or just reply to this email.` : "Questions: just reply to this email.";
 }
 
+// Owner-configured, one-time Cc for a desk email. The public signup form cannot set this:
+// an operator inserts settings['desk_cc_once:<primary>'] = '<cc>'. Claiming the row atomically
+// prevents two concurrent links from consuming the same permission. Failed enqueues restore it.
+async function claimDeskCc(env, email) {
+  const primary = String(email || "").trim().toLowerCase();
+  const key = `desk_cc_once:${primary}`;
+  const row = await env.DB.prepare("DELETE FROM settings WHERE k = ? RETURNING v").bind(key).first();
+  if (!row) return { cc: "", restore: null };
+  const cc = String(row.v || "").trim().toLowerCase();
+  const restore = () => env.DB.prepare("INSERT OR IGNORE INTO settings (k, v, updated_at) VALUES (?, ?, ?)").bind(key, String(row.v || ""), nowIso()).run();
+  if (!isEmail(cc) || cc === primary) { await restore(); return { cc: "", invalid: true, restore: null }; }
+  const domain = cc.split("@")[1] || "";
+  const blocked = await env.DB.prepare("SELECT 1 AS x FROM mail_suppress WHERE email = ? UNION SELECT 1 AS x FROM dnc WHERE entry = ? OR entry = ? LIMIT 1").bind(cc, cc, domain).first();
+  if (blocked) { await restore(); return { cc: "", blocked: true, restore: null }; }
+  return { cc, restore };
+}
+
 export async function sendDeskLink(env, ctx, unit, link, reason = "new") {
+  const ccClaim = await claimDeskCc(env, unit.email);
+  // Never silently drop an owner-requested Cc or send to an invalid/suppressed copy.
+  if (ccClaim.invalid || ccClaim.blocked) return null;
   const desk = DESKS[unit.desk];
   const subject = reason === "new" ? `Your Bidfold desk is ready: ${desk.name}` : "Your Bidfold desk link";
   const firstStep = desk.feed
@@ -466,6 +486,13 @@ export async function sendDeskLink(env, ctx, unit, link, reason = "new") {
     clip(env.SENDER_NAME || "The Bidfold team", 60),
     "Bidfold",
   ].join("\n");
-  return mail.sendNow(env, ctx, { to: unit.email, subject, body, kind: "welcome", ref: unit.unit_id }, mailOpts(env));
+  try {
+    const id = await mail.sendNow(env, ctx, { to: unit.email, cc: ccClaim.cc, subject, body, kind: "welcome", ref: unit.unit_id }, mailOpts(env));
+    if (!id && ccClaim.restore) await ccClaim.restore();
+    return id;
+  } catch (error) {
+    if (ccClaim.restore) await ccClaim.restore().catch(() => {});
+    throw error;
+  }
 }
 

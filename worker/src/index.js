@@ -812,7 +812,7 @@ async function adminApi(env, ctx, request, url, path) {
     }
     case "mail": {
       const st = await mail.mailStatus(env);
-      const outbox = (await DB.prepare("SELECT id, to_email, subject, kind, status, error, created_at, sent_at FROM outbox ORDER BY id DESC LIMIT 60").all()).results;
+      const outbox = (await DB.prepare("SELECT id, to_email, cc_email, subject, kind, status, error, created_at, sent_at FROM outbox ORDER BY id DESC LIMIT 60").all()).results;
       const dnc = (await DB.prepare("SELECT entry, reason, created_at FROM dnc ORDER BY created_at DESC LIMIT 200").all()).results;
       return json({ ok: true, ...st, outbox, dnc });
     }
@@ -1270,7 +1270,8 @@ async function route(request, env, ctx) {
           const email = String(body.email || "").trim().toLowerCase();
           const existing = isEmail(email) ? await env.DB.prepare("SELECT * FROM units WHERE email = ? AND desk = ? LIMIT 1").bind(email, String(body.desk || "")).first() : null;
           if (existing) {
-            await sendDeskLink(env, ctx, existing, await deskLink(env, existing), "relink");
+            const emailed = await sendDeskLink(env, ctx, existing, await deskLink(env, existing), "relink");
+            if (!emailed) return json({ ok: false, error: "The desk email could not be queued. Check the address or its suppression state and try again." }, 503);
             return json({ ok: true, message: `You already have this desk. We emailed the link to ${email} again.` });
           }
           if (!(await meterTake(env.DB, "signup", CAPS.signups_day))) return json({ ok: false, error: "Bidfold has reached today's sign-up limit. Try again tomorrow." }, 429);
@@ -1281,7 +1282,8 @@ async function route(request, env, ctx) {
           }
           // signing up is consent: lift an earlier cold-email unsubscribe for desk mail (bounces stay suppressed)
           await env.DB.prepare("DELETE FROM mail_suppress WHERE email = ? AND reason = 'unsubscribed'").bind(u.email).run();
-          await sendDeskLink(env, ctx, u, await deskLink(env, u), "new");
+          const emailed = await sendDeskLink(env, ctx, u, await deskLink(env, u), "new");
+          if (!emailed) return json({ ok: false, error: "The desk was created, but its email could not be queued. Check the address or its suppression state and try again." }, 503);
           return json({ ok: true, message: `Done. Your desk link is on its way to ${u.email}. Check spam if it is not there in a few minutes.` });
         }
         if (!(await meterTake(env.DB, `lost_ip:${ip}`, CAPS.lost_ip_day))) return json({ ok: false, error: "Too many requests today. Try again tomorrow." }, 429);

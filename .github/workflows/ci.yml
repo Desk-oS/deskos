@@ -39,6 +39,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          node migrate-schema.mjs
           npx -y wrangler@4 d1 execute deskos --remote --file schema.sql --yes
           npx -y wrangler@4 d1 execute deskos --remote --file seed-content.sql --yes
       - name: Deploy

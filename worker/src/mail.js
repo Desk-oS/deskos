@@ -138,7 +138,7 @@ export class SmtpSession {
     if (r.code !== 235) throw classify("auth", r);
     return new SmtpSession(c, caps);
   }
-  async send(from, to, mime) {
+  async send(from, to, mime, cc = "") {
     const step = async (cmd, stage, ok) => {
       await this.c.write(cmd);
       const r = await readReply(this.c);
@@ -150,7 +150,10 @@ export class SmtpSession {
       return r;
     };
     await step(`MAIL FROM:<${from}>${this.caps.some((c) => c.startsWith("8BITMIME")) ? " BODY=8BITMIME" : ""}\r\n`, "mail", [250]);
-    await step(`RCPT TO:<${to}>\r\n`, "rcpt", [250, 251]);
+    for (const rcpt of [to, ...(cc ? [cc] : [])]) {
+      try { await step(`RCPT TO:<${rcpt}>\r\n`, "rcpt", [250, 251]); }
+      catch (error) { if (error && typeof error === "object") error.recipient = rcpt; throw error; }
+    }
     await step("DATA\r\n", "data", [354]);
     const body = dotStuff(mime).replace(/(\r\n)*$/, "");
     const r = await step(`${body}\r\n.\r\n`, "body", [250]);
@@ -193,6 +196,7 @@ export function buildMime(m) {
   const h = [
     `From: ${formatAddress(m.from, m.fromName)}`,
     `To: ${formatAddress(m.to)}`,
+    ...(m.cc ? [`Cc: ${formatAddress(m.cc)}`] : []),
     `Subject: ${encodeHeaderWord(m.subject)}`,
     `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
     "MIME-Version: 1.0",
@@ -252,7 +256,7 @@ const laneUsable = (st, now = Date.now()) => st.status !== "paused" && !(st.cool
 async function laneCounts(e, id, now = Date.now()) {
   const day = new Date(now).toISOString().slice(0, 10) + "T00:00:00.000Z";
   const hour = new Date(now - 3600e3).toISOString();
-  const r = await e.DB.prepare("SELECT SUM(CASE WHEN sent_at >= ? AND kind NOT IN ('first','follow','nudge') THEN 1 ELSE 0 END) AS tx, SUM(CASE WHEN sent_at >= ? AND kind IN ('first','follow','nudge') THEN 1 ELSE 0 END) AS cold, SUM(CASE WHEN sent_at >= ? THEN 1 ELSE 0 END) AS hour FROM outbox WHERE lane = ? AND sent_at IS NOT NULL AND sent_at >= ?")
+  const r = await e.DB.prepare("SELECT SUM(CASE WHEN sent_at >= ? AND kind NOT IN ('first','follow','nudge') THEN 1 + CASE WHEN cc_email != '' THEN 1 ELSE 0 END ELSE 0 END) AS tx, SUM(CASE WHEN sent_at >= ? AND kind IN ('first','follow','nudge') THEN 1 + CASE WHEN cc_email != '' THEN 1 ELSE 0 END ELSE 0 END) AS cold, SUM(CASE WHEN sent_at >= ? THEN 1 + CASE WHEN cc_email != '' THEN 1 ELSE 0 END ELSE 0 END) AS hour FROM outbox WHERE lane = ? AND sent_at IS NOT NULL AND sent_at >= ?")
     .bind(day, day, hour, id, day < hour ? day : hour).first();
   return { tx: Number(r && r.tx) || 0, cold: Number(r && r.cold) || 0, hour: Number(r && r.hour) || 0 };
 }
@@ -261,11 +265,15 @@ async function laneCounts(e, id, now = Date.now()) {
 // kinds: first | follow | nudge (cold sequence) | link (answer to a reply) | welcome | licence | notice | press (HTML post to our own blog's post-by-email address, queued by press/press.py)
 export async function enqueue(e, m) {
   const to = String(m.to || "").trim().toLowerCase();
-  if (!/^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]{2,}$/.test(to)) return null;
-  const sup = await e.DB.prepare("SELECT 1 AS x FROM mail_suppress WHERE email = ?").bind(to).first();
+  const cc = String(m.cc || "").trim().toLowerCase();
+  const valid = (email) => /^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]{2,}$/.test(email);
+  // Cc is for owner-requested transactional desk mail, never cold outreach. A suppressed
+  // or duplicate Cc fails the whole enqueue rather than silently sending a primary-only message.
+  if (!valid(to) || (cc && (!valid(cc) || cc === to || COLD_KINDS.includes(m.kind)))) return null;
+  const sup = await e.DB.prepare("SELECT 1 AS x FROM mail_suppress WHERE email = ? OR email = ? LIMIT 1").bind(to, cc).first();
   if (sup) return null;
-  const r = await e.DB.prepare("INSERT INTO outbox (to_email, subject, body, kind, ref, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id")
-    .bind(to, String(m.subject).slice(0, 200), String(m.body).slice(0, 20000), m.kind, m.ref == null ? null : String(m.ref).slice(0, 80), new Date().toISOString()).first();
+  const r = await e.DB.prepare("INSERT INTO outbox (to_email, cc_email, subject, body, kind, ref, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id")
+    .bind(to, cc, String(m.subject).slice(0, 200), String(m.body).slice(0, 20000), m.kind, m.ref == null ? null : String(m.ref).slice(0, 80), new Date().toISOString()).first();
   return r ? Number(r.id) : null;
 }
 
@@ -294,8 +302,8 @@ export async function processOutbox(e, opts = {}) {
     ]);
   }
   const rows = opts.onlyId
-    ? ((await e.DB.prepare("SELECT id, to_email, subject, body, kind, ref, attempts FROM outbox WHERE id = ? AND status = 'queued'").bind(opts.onlyId).all()).results || [])
-    : ((await e.DB.prepare("SELECT id, to_email, subject, body, kind, ref, attempts FROM outbox WHERE status = 'queued' ORDER BY id LIMIT ?").bind(opts.max || 10).all()).results || []);
+    ? ((await e.DB.prepare("SELECT id, to_email, cc_email, subject, body, kind, ref, attempts FROM outbox WHERE id = ? AND status = 'queued'").bind(opts.onlyId).all()).results || [])
+    : ((await e.DB.prepare("SELECT id, to_email, cc_email, subject, body, kind, ref, attempts FROM outbox WHERE status = 'queued' ORDER BY id LIMIT ?").bind(opts.max || 10).all()).results || []);
   if (!rows.length) return { sent: 0, failed: 0 };
   const ctx = new Map();
   for (const l of ls) { const st = await laneState(e, l.id); if (laneUsable(st, now)) ctx.set(l.id, { lane: l, st, c: await laneCounts(e, l.id, now) }); }
@@ -307,7 +315,8 @@ export async function processOutbox(e, opts = {}) {
       // T2/T3 and link replies go from the box that sent the first touch, threaded under it
       const parent = row.ref && THREADED.includes(row.kind)
         ? await e.DB.prepare("SELECT lane, message_id FROM outbox WHERE ref = ? AND kind = 'first' AND status = 'sent' ORDER BY id DESC LIMIT 1").bind(row.ref).first() : null;
-      const fits = (x) => !x.dead && x.c.hour < x.lane.hourly && (cold ? x.c.cold < x.lane.cold : x.c.tx < x.lane.transactional);
+      const needed = row.cc_email ? 2 : 1;
+      const fits = (x) => !x.dead && x.c.hour + needed <= x.lane.hourly && (cold ? x.c.cold + needed <= x.lane.cold : x.c.tx + needed <= x.lane.transactional);
       const pinned = parent && parent.lane && ls.some((l) => l.id === parent.lane);
       const lc = pinned ? [ctx.get(parent.lane)].filter((x) => x && fits(x))[0] : [...ctx.values()].find(fits);
       if (!lc) continue;
@@ -318,12 +327,14 @@ export async function processOutbox(e, opts = {}) {
       const unsub = cold && opts.unsubscribeUrl ? await opts.unsubscribeUrl(row.to_email) : undefined;
       let attachments = [];
       if (opts.attachmentsFor) { try { attachments = (await opts.attachmentsFor(row)) || []; } catch { attachments = []; } }
-      const mime = buildMime({ from: lc.lane.user, fromName: lc.lane.fromName, to: row.to_email, subject: row.subject, text: row.body, html: row.kind === "press", messageId, listUnsubscribe: unsub, listUnsubscribeMailto: cold ? lc.lane.user : undefined, inReplyTo: parent && parent.message_id || undefined, attachments });
+      const mime = buildMime({ from: lc.lane.user, fromName: lc.lane.fromName, to: row.to_email, cc: row.cc_email || "", subject: row.subject, text: row.body, html: row.kind === "press", messageId, listUnsubscribe: unsub, listUnsubscribeMailto: cold ? lc.lane.user : undefined, inReplyTo: parent && parent.message_id || undefined, attachments });
       try {
         if (!lc.s) lc.s = await open(lc.lane);
-        await lc.s.send(lc.lane.user, row.to_email, mime);
+        if (row.cc_email) await lc.s.send(lc.lane.user, row.to_email, mime, row.cc_email);
+        else await lc.s.send(lc.lane.user, row.to_email, mime);
         await e.DB.prepare("UPDATE outbox SET status = 'sent', sent_at = ?, message_id = ?, error = NULL WHERE id = ?").bind(new Date().toISOString(), messageId, row.id).run();
-        lc.c.hour++; if (cold) lc.c.cold++; else lc.c.tx++; sent++;
+        const recipients = row.cc_email ? 2 : 1;
+        lc.c.hour += recipients; if (cold) lc.c.cold += recipients; else lc.c.tx += recipients; sent++;
       } catch (er) {
         const err = er instanceof SmtpError ? er : new SmtpError("connection", 0, er && er.message || String(er));
         const giveUp = err.permanent || Number(row.attempts) + 1 >= 5;
@@ -334,7 +345,8 @@ export async function processOutbox(e, opts = {}) {
         if (err.failure === "recipient") {
           // a full / temporarily refusing mailbox is not a bounce (owner 2026-11-04)
           const soft = /\b(5\.2\.2|4\.\d\.\d+)\b|mailbox (is )?full|over (the )?quota|quota exceeded|insufficient (storage|space)|temporar/i.test(String(err.message || ""));
-          await e.DB.prepare("INSERT OR IGNORE INTO mail_suppress (email, reason, at) VALUES (?, ?, ?)").bind(row.to_email, soft ? "undeliverable" : "bounced", new Date().toISOString()).run();
+          const rejected = err.recipient || row.to_email;
+          await e.DB.prepare("INSERT OR IGNORE INTO mail_suppress (email, reason, at) VALUES (?, ?, ?)").bind(rejected, soft ? "undeliverable" : "bounced", new Date().toISOString()).run();
         }
         if (err.failure === "auth" || err.failure === "policy") {
           lc.dead = true;

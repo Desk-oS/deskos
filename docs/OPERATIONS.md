@@ -42,6 +42,20 @@ Without the first three the Worker fails closed (`/health` 503, pages 503).
 | `WHOP_URL_<PRODUCT>` / `WHOP_PLAN_<PRODUCT>` | configured per product | Checkout link and accepted legacy plan/current variant IDs. Products: `PRO`, `BID_DESK`, `COMPLETE`; legacy `MEMO`, `BID_CHECK`, `SETUP`, `PACK` remain resolvable for old orders |
 | `SUPPORT_WHATSAPP` | empty | Optional support number shown in mail |
 
+## One-time Cc on a desk email
+
+Desk-link mail supports one owner-approved Cc recipient without exposing a public Cc field. An operator creates a one-time mapping in D1 `settings` immediately before the intended signup or relink:
+
+```sql
+INSERT INTO settings (k, v, updated_at) VALUES (
+  'desk_cc_once:primary@example.com',
+  'copy@example.com',
+  '<current-ISO-timestamp>'
+) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at;
+```
+
+The next desk-link email atomically claims and removes that mapping, stores `cc_email` on its outbox row, emits a real `Cc` header, and issues SMTP `RCPT TO` for both recipients. It is not a persistent rule and cold outreach cannot use Cc. If validation or suppression checks fail, nothing is queued and the mapping is restored for a corrected retry; signup returns a retryable email error rather than claiming success. Both recipients count toward lane hourly/transactional caps. Delete an unused mapping manually. `node migrate-schema.mjs` runs before `schema.sql` in CI and idempotently adds `cc_email` to an existing outbox; fresh databases receive it from `schema.sql`.
+
 ## Daily rhythm
 
 - **04:20 UTC** GitHub Actions `harvest.yml`: `harvest/harvest.py` reads every source in `worker/src/sources.json`, keeps open notices, writes them to D1 `notices` (INSERT OR IGNORE, per-source caps), records each source in `source_runs`, prunes closed notices, and stores `harvest_last` + `harvest_counts` in `settings`. Sources are fetched four at a time; slow national portals (eTenders ZA, PPIP Kenya) get 150 seconds and keep what arrived (newest days first). A failing source is recorded and skipped; the run fails only if no source works. `--only` runs keep the other sources' last results in the console. Console → Overview → Tender harvest shows each source. First load: run the workflow by hand with **backfill** ticked. `SAM_API_KEY` (free, from a SAM.gov account) adds US federal notices.

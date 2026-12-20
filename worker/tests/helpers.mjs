@@ -50,7 +50,7 @@ export function armMail(env, sent = []) {
   env.MAILBOXES = '[{"id":"gm1","host":"smtp.gmail.com","fromName":"DeskOS","cold":12,"transactional":40,"hourly":10}]';
   env.MAILBOX_GM1_USER = "box@gmail.test";
   env.MAILBOX_GM1_PASS = "abcdabcdabcdabcd";
-  env.MAIL_TEST_OPEN = async () => ({ send: async (from, to, mime) => { sent.push({ from, to, mime }); }, quit: async () => {} });
+  env.MAIL_TEST_OPEN = async () => ({ send: async (from, to, mime, cc = "") => { sent.push({ from, to, mime, cc }); }, quit: async () => {} });
   return sent;
 }
 
