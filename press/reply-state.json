@@ -10,7 +10,8 @@
   "at://did:plc:nlsbyls7a6el7kamgg3tmlkh/app.bsky.feed.post/3n4g6mcxvoe2s",
   "at://did:plc:vvmupj75dqjpemjznhn4qdae/app.bsky.feed.post/3n4fxdcnud32z",
   "at://did:plc:maql77nscob4j66v6o5tdkzi/app.bsky.feed.post/3n4oqc4kges2u",
-  "at://did:plc:gmrcjhlgbi6g75dd5eznkmnu/app.bsky.feed.post/3n54a75zrhx2r"
+  "at://did:plc:gmrcjhlgbi6g75dd5eznkmnu/app.bsky.feed.post/3n54a75zrhx2r",
+  "at://did:plc:hb4k4zuppwixzanyao2s7cnd/app.bsky.feed.post/3n5qtnpvb3t2h"
  ],
  "day": {
   "2026-12-05": 2,
@@ -22,7 +23,8 @@
   "2026-12-12": 1,
   "2026-12-13": 1,
   "2026-12-15": 1,
-  "2026-12-20": 1
+  "2026-12-20": 1,
+  "2026-12-28": 1
  },
  "texts": [
   "That workflow sounds solid; adding a 30\u2011day rolling window for the negative keyword list will keep the blocklist fresh without over\u2011pruning emerging terms.",
@@ -35,7 +37,8 @@
   "You\u2019re spot on that the RFQ goes beyond just the Ti\u20116\u20114 grade. Expect to submit a mill test report confirming the ASTM\u202fB348 bar condition and the required certification traceability.",
   "You\u2019re right the solicitation is a Small Business Set\u2011Aside under FAR\u202f19.5, limiting competition to qualified firms. The notice also gives a 60\u2011day window to prepare and submit your bid, so timing your proposal prep is crucial.",
   "You\u2019re right that SECI is offering a 12\u202fGWh pumped\u2011storage contract with an eight\u2011hour daily discharge window. The tender\u2019s 12\u202fGWh capacity translates to about 1.5\u202fGW of power if fully discharged, so a bid must account for that peak output.",
-  "You\u2019re right it\u2019s a small\u2011business set\u2011aside; the \u00a321,000 budget suggests a maximum of 11 hours at \u00a31,900 per hour if you price by time. With a Jan\u202f8 deadline you have just 15 days to compile the data set."
+  "You\u2019re right it\u2019s a small\u2011business set\u2011aside; the \u00a321,000 budget suggests a maximum of 11 hours at \u00a31,900 per hour if you price by time. With a Jan\u202f8 deadline you have just 15 days to compile the data set.",
+  "You\u2019re right that nailing the \u201cwhat good looks like\u201d up front saves the back\u2011end scramble. In practice a 2\u2011hour structured review after the draft often catches the gaps before the final sign\u2011off."
  ],
  "made": [
   "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n3wkckobsk2x",
@@ -47,6 +50,7 @@
   "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n4gsfqqnh52f",
   "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n4j6bqzx3o2k",
   "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n4oqf3zo672r",
-  "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n54bilyzho2t"
+  "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n54bilyzho2t",
+  "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n5qumvltg72n"
  ]
 }
