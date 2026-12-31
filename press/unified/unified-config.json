@@ -1,0 +1,20 @@
+{
+ "slug": "deskos",
+ "press_enabled": true,
+ "engage_enabled": true,
+ "queue_live": false,
+ "press_cadence_hours": 24,
+ "engage_max_day": 6,
+ "engage_min_gap_min": 90,
+ "pixelfed_instance": "pixelfed.social",
+ "engage_card_url": "",
+ "facts": [
+  "Bidfold is a tender intelligence desk for small firms.",
+  "It gathers open tenders from public sources every morning and puts them on one desk.",
+  "Side-by-side calculators help firms work out whether a tender is worth bidding on."
+ ],
+ "hashtags": [],
+ "secret_prefixes": [
+  "DESKOS"
+ ]
+}
