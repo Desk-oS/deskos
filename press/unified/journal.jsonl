@@ -102,3 +102,15 @@
 {"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-09", "reason": "repo private: card hosting unavailable"}
 {"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-10", "reason": "repo private: card hosting unavailable"}
 {"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-11", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:45:11Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-00", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:45:11Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-01", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:45:11Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-02", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:45:11Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-03", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:45:11Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-04", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:45:12Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-05", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:45:12Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-06", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:45:12Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-07", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:45:12Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-08", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:45:12Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-09", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:45:12Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-10", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:45:12Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-11", "reason": "repo private: card hosting unavailable"}
