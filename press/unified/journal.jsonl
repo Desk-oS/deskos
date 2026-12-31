@@ -14,3 +14,15 @@
 {"ts": "2026-12-31T17:09:04Z", "event": "result", "mode": "press", "rail": "mastodon", "item": "auto-00", "hash": "074a083d68e47cc0889ec095", "status": "parked", "ref": {}, "detail": "MASTODON_INSTANCE/TOKEN not set"}
 {"ts": "2026-12-31T17:09:04Z", "event": "intent", "mode": "press", "rail": "nostr", "item": "auto-00", "hash": "8b10d9351bdd6e005f02d34f"}
 {"ts": "2026-12-31T17:09:05Z", "event": "result", "mode": "press", "rail": "nostr", "item": "auto-00", "hash": "8b10d9351bdd6e005f02d34f", "status": "published", "ref": {"id": "24fa8a097af26c7d2ab29834e10d32af72cd4dc24d3396c8005405286231f24a", "url": "24fa8a097af26c7d2ab29834e10d32af72cd4dc24d3396c8005405286231f24a"}, "detail": "relay wss://relay.primal.net"}
+{"ts": "2026-12-31T20:35:37Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-00", "reason": "card awaiting commit"}
+{"ts": "2026-12-31T20:35:37Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-01", "reason": "card awaiting commit"}
+{"ts": "2026-12-31T20:35:37Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-02", "reason": "card awaiting commit"}
+{"ts": "2026-12-31T20:35:37Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-03", "reason": "card awaiting commit"}
+{"ts": "2026-12-31T20:35:37Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-04", "reason": "card awaiting commit"}
+{"ts": "2026-12-31T20:35:37Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-05", "reason": "card awaiting commit"}
+{"ts": "2026-12-31T20:35:37Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-06", "reason": "card awaiting commit"}
+{"ts": "2026-12-31T20:35:37Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-07", "reason": "card awaiting commit"}
+{"ts": "2026-12-31T20:35:37Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-08", "reason": "card awaiting commit"}
+{"ts": "2026-12-31T20:35:37Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-09", "reason": "card awaiting commit"}
+{"ts": "2026-12-31T20:35:37Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-10", "reason": "card awaiting commit"}
+{"ts": "2026-12-31T20:35:37Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-11", "reason": "card awaiting commit"}
