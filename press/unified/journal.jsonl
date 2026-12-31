@@ -82,3 +82,23 @@
 {"ts": "2026-12-31T20:40:34Z", "event": "result", "mode": "queue", "rail": "buffer", "item": "pin-auto-10", "hash": "c175f878f34dbf5300d214f7", "status": "failed", "ref": {}, "detail": "InvalidInputError: Invalid post: Image could not be read from its URL."}
 {"ts": "2026-12-31T20:40:34Z", "event": "intent", "mode": "queue", "rail": "buffer", "item": "pin-auto-11", "hash": "76cd4bdf9a0cad5069ed53b9"}
 {"ts": "2026-12-31T20:40:34Z", "event": "result", "mode": "queue", "rail": "buffer", "item": "pin-auto-11", "hash": "76cd4bdf9a0cad5069ed53b9", "status": "failed", "ref": {}, "detail": "InvalidInputError: Invalid post: Image could not be read from its URL."}
+{"ts": "2026-12-31T20:40:46Z", "event": "intent", "mode": "engage", "rail": "pixelfed", "item": "post-1798749646", "hash": "58eddb23700da9d7fb4f517e"}
+{"ts": "2026-12-31T20:40:46Z", "event": "result", "mode": "engage", "rail": "pixelfed", "item": "post-1798749646", "hash": "58eddb23700da9d7fb4f517e", "status": "parked", "ref": {}, "detail": "PIXELFED_TOKEN not set"}
+{"ts": "2026-12-31T20:40:46Z", "event": "intent", "mode": "engage", "rail": "bluesky", "item": "post-1798749646", "hash": "77cfbc6059597e9613060954"}
+{"ts": "2026-12-31T20:40:47Z", "event": "result", "mode": "engage", "rail": "bluesky", "item": "post-1798749646", "hash": "77cfbc6059597e9613060954", "status": "published", "ref": {"id": "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n5yk6wt33a2e", "uri": "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n5yk6wt33a2e", "cid": "bafyreiba6glf2doxo3hgm4ons6qckj6gosyfoyxx7eqx3r7x2l555mnyli", "url": "at://did:plc:vlvsiybqviowskm3zw2memy7/app.bsky.feed.post/3n5yk6wt33a2e"}, "detail": "ok"}
+{"ts": "2026-12-31T20:40:47Z", "event": "intent", "mode": "engage", "rail": "mastodon", "item": "post-1798749646", "hash": "8fa77c62790969fbc02a0eb8"}
+{"ts": "2026-12-31T20:40:47Z", "event": "result", "mode": "engage", "rail": "mastodon", "item": "post-1798749646", "hash": "8fa77c62790969fbc02a0eb8", "status": "parked", "ref": {}, "detail": "MASTODON_INSTANCE/TOKEN not set"}
+{"ts": "2026-12-31T20:40:47Z", "event": "intent", "mode": "engage", "rail": "nostr", "item": "post-1798749646", "hash": "7af14c800f73ab5cfab67c69"}
+{"ts": "2026-12-31T20:40:48Z", "event": "result", "mode": "engage", "rail": "nostr", "item": "post-1798749646", "hash": "7af14c800f73ab5cfab67c69", "status": "published", "ref": {"id": "73ea161dff6015fde7417b444c151b6afc369b9c4aac42d03910f19af23fff84", "url": "73ea161dff6015fde7417b444c151b6afc369b9c4aac42d03910f19af23fff84"}, "detail": "relay wss://relay.damus.io"}
+{"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-00", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-01", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-02", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-03", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-04", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-05", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-06", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-07", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-08", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-09", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-10", "reason": "repo private: card hosting unavailable"}
+{"ts": "2026-12-31T20:40:48Z", "event": "skip", "mode": "queue", "rail": "buffer", "item": "pin-auto-11", "reason": "repo private: card hosting unavailable"}
