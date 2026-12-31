@@ -8,7 +8,8 @@
    "board": "1121959394610546924",
    "link": "",
    "image_url": "https://cdn.jsdelivr.net/gh/Desk-oS/deskos@main/press/unified/cards/deskos-7403a4d7c0be.png",
-   "due": "2027-01-01T20:35:37Z"
+   "due": "2027-01-01T20:35:37Z",
+   "sent": true
   },
   {
    "id": "pin-auto-01",
@@ -18,7 +19,8 @@
    "board": "1121959394610546924",
    "link": "",
    "image_url": "https://cdn.jsdelivr.net/gh/Desk-oS/deskos@main/press/unified/cards/deskos-dafbc05aea31.png",
-   "due": "2027-01-02T20:35:37Z"
+   "due": "2027-01-02T20:35:37Z",
+   "sent": true
   },
   {
    "id": "pin-auto-02",
@@ -28,7 +30,8 @@
    "board": "1121959394610546924",
    "link": "",
    "image_url": "https://cdn.jsdelivr.net/gh/Desk-oS/deskos@main/press/unified/cards/deskos-9280db05c2fa.png",
-   "due": "2027-01-03T20:35:37Z"
+   "due": "2027-01-03T20:35:37Z",
+   "sent": true
   },
   {
    "id": "pin-auto-03",
@@ -38,7 +41,8 @@
    "board": "1121959394610546924",
    "link": "",
    "image_url": "https://cdn.jsdelivr.net/gh/Desk-oS/deskos@main/press/unified/cards/deskos-ad14791b9dd3.png",
-   "due": "2027-01-04T20:35:37Z"
+   "due": "2027-01-04T20:35:37Z",
+   "sent": true
   },
   {
    "id": "pin-auto-04",
@@ -48,7 +52,8 @@
    "board": "1121959394610546924",
    "link": "",
    "image_url": "https://cdn.jsdelivr.net/gh/Desk-oS/deskos@main/press/unified/cards/deskos-dd94762e52f3.png",
-   "due": "2027-01-05T20:35:37Z"
+   "due": "2027-01-05T20:35:37Z",
+   "sent": true
   },
   {
    "id": "pin-auto-05",
@@ -58,7 +63,8 @@
    "board": "1121959394610546924",
    "link": "",
    "image_url": "https://cdn.jsdelivr.net/gh/Desk-oS/deskos@main/press/unified/cards/deskos-b4faa89c0033.png",
-   "due": "2027-01-06T20:35:37Z"
+   "due": "2027-01-06T20:35:37Z",
+   "sent": true
   },
   {
    "id": "pin-auto-06",
@@ -68,7 +74,8 @@
    "board": "1121959394610546924",
    "link": "",
    "image_url": "https://cdn.jsdelivr.net/gh/Desk-oS/deskos@main/press/unified/cards/deskos-7403a4d7c0be.png",
-   "due": "2027-01-07T20:35:37Z"
+   "due": "2027-01-07T20:35:37Z",
+   "sent": true
   },
   {
    "id": "pin-auto-07",
@@ -78,7 +85,8 @@
    "board": "1121959394610546924",
    "link": "",
    "image_url": "https://cdn.jsdelivr.net/gh/Desk-oS/deskos@main/press/unified/cards/deskos-dafbc05aea31.png",
-   "due": "2027-01-08T20:35:37Z"
+   "due": "2027-01-08T20:35:37Z",
+   "sent": true
   },
   {
    "id": "pin-auto-08",
@@ -88,7 +96,8 @@
    "board": "1121959394610546924",
    "link": "",
    "image_url": "https://cdn.jsdelivr.net/gh/Desk-oS/deskos@main/press/unified/cards/deskos-9280db05c2fa.png",
-   "due": "2027-01-09T20:35:37Z"
+   "due": "2027-01-09T20:35:37Z",
+   "sent": true
   },
   {
    "id": "pin-auto-09",
@@ -98,7 +107,8 @@
    "board": "1121959394610546924",
    "link": "",
    "image_url": "https://cdn.jsdelivr.net/gh/Desk-oS/deskos@main/press/unified/cards/deskos-ad14791b9dd3.png",
-   "due": "2027-01-10T20:35:37Z"
+   "due": "2027-01-10T20:35:37Z",
+   "sent": true
   },
   {
    "id": "pin-auto-10",
@@ -108,7 +118,9 @@
    "board": "1121959394610546924",
    "link": "",
    "image_url": "https://cdn.jsdelivr.net/gh/Desk-oS/deskos@main/press/unified/cards/deskos-dd94762e52f3.png",
-   "due": "2027-01-11T20:35:37Z"
+   "due": "2027-01-11T20:35:37Z",
+   "attempts": 1,
+   "last_error": "LimitReachedError: Scheduled posts limit reached. You have 10 scheduled posts out of 10 allowed."
   },
   {
    "id": "pin-auto-11",
@@ -118,7 +130,9 @@
    "board": "1121959394610546924",
    "link": "",
    "image_url": "https://cdn.jsdelivr.net/gh/Desk-oS/deskos@main/press/unified/cards/deskos-b4faa89c0033.png",
-   "due": "2027-01-12T20:35:37Z"
+   "due": "2027-01-12T20:35:37Z",
+   "attempts": 1,
+   "last_error": "LimitReachedError: Scheduled posts limit reached. You have 10 scheduled posts out of 10 allowed."
   }
  ]
 }
